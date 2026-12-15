@@ -1,15 +1,23 @@
 # Conflux DeFi MCP
 
-Conflux DeFi MCP 是面向 AI Agent 的远程 DeFi 服务，计划通过 Conflux MCP Hub 提供给 Codex、WorkBuddy 等客户端。用户可以用自然语言查询资产、发起交易并核实结果。
+为 AI Agent 提供 Conflux eSpace DeFi 工具的独立远程 MCP 服务。
 
-- **用户**可以直接表达交易意图，在钱包确认前了解费用、风险和预期收付。
-- **AI Agent** 可以调用经过核验和测试的业务工具，减少临时检索、编写代码和反复试错，提高任务成功率，缩短等待时间并节省 Token。
-- **Conflux 基金会与生态项目**可以通过统一的接入方式，让更多 Agent 发现和调用生态协议，减少重复开发。
+- **网络**　Conflux eSpace 主网、测试网
+- **安全**　仅构造未签名交易，不接收私钥或助记词，不签名、不广播交易。
+- **状态**　产品需求与技术架构已确认
 
-服务仅面向 Conflux eSpace，支持主网和测试网。各 DApp 的网络支持范围取决于实际部署情况。
+## 功能规划
 
-规划功能包括资产与授权管理、Token 白名单查询、CFX 和 ERC-20 转账、DEX 兑换及 PoS Pool 质押。首版交付范围待定。
+| 模块 | 能力 |
+|---|---|
+| 资产管理 | 资产总览、Token 白名单、授权管理 |
+| 转账 | CFX、ERC-20 |
+| DEX | 询价、比价、兑换 |
+| PoS Pool | 质押、解除质押、提取本金、领取收益 |
+| 交易查询 | 单笔交易的执行状态、实际收付、网络费 |
 
-交易查询由 Hub 统一提供入口。Scan Open API 提供通用交易历史和收付款记录，DeFi MCP 解析单笔交易的实际业务结果。
+## 项目文档
 
-[产品需求文档](docs/PRD.md)
+- [产品需求](docs/PRD.md)
+- [技术架构](docs/architecture.md)
+- [AI 开发约定](AGENTS.md)
