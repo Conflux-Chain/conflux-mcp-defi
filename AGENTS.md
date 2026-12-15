@@ -28,4 +28,4 @@
 
 - [项目概览](README.md)
 - [产品需求（PRD）](docs/PRD.md)
-- [技术架构](docs/architecture-review.md)
+- [技术架构](docs/architecture.md)

@@ -19,5 +19,5 @@
 ## 项目文档
 
 - [产品需求](docs/PRD.md)
-- [技术架构](docs/architecture-review.md)
+- [技术架构](docs/architecture.md)
 - [AI 开发约定](AGENTS.md)
