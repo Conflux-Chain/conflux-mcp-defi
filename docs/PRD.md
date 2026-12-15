@@ -1,10 +1,10 @@
 # Conflux DeFi MCP 产品需求文档
 
-v0.1 · 产品定位与功能规划已确认，首版交付范围待定 · 2026-12-15
+v0.1 · 产品需求已确认 · 2026-12-15
 
 ## 1. 产品定位
 
-**Conflux DeFi MCP 是面向 AI Agent 的 Conflux 生态 DeFi 基础服务。** 用户在 Codex、WorkBuddy 等客户端中表达需求，Agent 通过 Conflux MCP Hub 统一发现和调用 DeFi MCP、Scan Open API 等服务。
+**Conflux DeFi MCP 是面向 AI Agent 的独立远程 MCP 服务。** 用户用自然语言表达需求，Agent 通过标准 MCP 协议发现和调用 DeFi 工具。
 
 **网络范围**　仅支持 Conflux eSpace 主网和测试网。各 DApp 的网络支持范围取决于实际部署情况。
 
@@ -73,4 +73,4 @@ v0.1 · 产品定位与功能规划已确认，首版交付范围待定 · 2026-
 
 ## 4. 迭代原则
 
-每次迭代先确认对应功能的 Spec，再开始开发。
+每轮开发前通过 Spec 确认本轮交付范围和验收标准。
