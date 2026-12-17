@@ -2,6 +2,10 @@
 
 适用于提供结构化结果的 MCP 工具。以下为工程约定，协议要求见 [MCP Tools](https://modelcontextprotocol.io/specification/latest/server/tools)。
 
+## 工具命名
+
+工具名采用小写 `snake_case`，以动词开头，后接业务对象，例如 `list_orders`、`get_order`。
+
 ## 成功结果
 
 - 工具声明 `outputSchema`，在 `structuredContent` 中返回符合该 Schema 的业务数据。
