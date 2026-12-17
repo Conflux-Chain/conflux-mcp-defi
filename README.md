@@ -20,6 +20,8 @@
 
 运行 `go test ./...` 执行本地回归，验证配置、两网清单和 MCP 客户端调用。
 
+运行 `go test -tags=integration -count=1 -v ./...` 额外执行[两网只读核验](docs/iterations/001-token-whitelist/design.md#测试与链上核验)，输出区块高度和逐合约结果。
+
 ## 功能规划
 
 | 模块 | 能力 |
