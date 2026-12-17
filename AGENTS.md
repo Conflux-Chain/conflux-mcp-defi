@@ -31,5 +31,6 @@
 
 - [项目概览](README.md)
 - [产品需求（PRD）](docs/PRD.md)
+- [MCP 工具通用规范](docs/mcp-tools-spec.md)
 - [技术架构](docs/architecture.md)
 - [迭代开发流程](docs/workflow.md)
