@@ -18,6 +18,8 @@
 
 ## 测试
 
+[CI](.github/workflows/ci.yml) 在向 `main` 提交 PR 或推送时检查格式和模块一致性，执行静态分析、测试和构建。测试步骤通过 `go test -race -count=1 ./...` 运行所有包的默认测试并检测数据竞争。
+
 运行 `go test ./...` 执行本地回归，验证配置、两网清单和 MCP 客户端调用。
 
 运行 `go test -tags=integration -count=1 -v ./...` 额外执行[两网只读核验](docs/iterations/001-token-whitelist/design.md#测试与链上核验)，输出区块高度和逐合约结果。
