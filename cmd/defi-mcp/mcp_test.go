@@ -147,6 +147,12 @@ func TestWhitelistOverStreamableHTTP(t *testing.T) {
 			if !res.IsError || !strings.Contains(text, "chainId") || res.StructuredContent != nil || strings.Contains(text, "tokens") {
 				t.Fatalf("expected chainId tool error without token data: %+v %q", res, text)
 			}
+			if strings.Contains(text, "reflect.") || !strings.Contains(text, "1030") || !strings.Contains(text, "71") {
+				t.Errorf("expected actionable network choices, got %q", text)
+			}
 		})
+	}
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "unknown_tool"}); err == nil {
+		t.Error("unknown tool must remain a protocol error")
 	}
 }
