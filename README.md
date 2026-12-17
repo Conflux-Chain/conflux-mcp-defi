@@ -20,4 +20,5 @@
 
 - [产品需求](docs/PRD.md)
 - [技术架构](docs/architecture.md)
+- [迭代开发流程](docs/workflow.md)
 - [AI 开发约定](AGENTS.md)
