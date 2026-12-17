@@ -19,7 +19,7 @@
 ## 项目文档
 
 - [产品需求](docs/PRD.md)
-- [MCP 工具通用规范](docs/mcp-tools-spec.md)
 - [技术架构](docs/architecture.md)
-- [迭代开发流程](docs/workflow.md)
+- [工程规范](docs/standards/README.md)
+- [迭代索引](docs/iterations/README.md)
 - [AI 开发约定](AGENTS.md)
