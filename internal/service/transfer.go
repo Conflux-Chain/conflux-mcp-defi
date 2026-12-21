@@ -270,9 +270,6 @@ func (s *TransferService) GetTransactionStatus(ctx context.Context, chainID int,
 	if chainID != MainnetChainID && chainID != TestnetChainID {
 		return TransactionStatus{}, errors.New("unsupported chainId")
 	}
-	if txHash == (common.Hash{}) {
-		return TransactionStatus{}, errors.New("transaction hash is invalid")
-	}
 	if s == nil || s.source == nil {
 		return TransactionStatus{}, errors.New("RPC source is unavailable")
 	}

@@ -109,6 +109,18 @@ func TestGetTransactionStatusReturnsNotFoundAndResubmissionAdvice(t *testing.T) 
 	}
 }
 
+func TestGetTransactionStatusTreatsZeroHashAsNotFound(t *testing.T) {
+	source := &fakeTransferRPC{}
+	setRPCResponse(t, source, "eth_getTransactionReceipt", nil)
+	setRPCResponse(t, source, "eth_getTransactionByHash", nil)
+	service := NewTransferService(source)
+
+	status, err := service.GetTransactionStatus(context.Background(), MainnetChainID, common.Hash{})
+	if err != nil || status.Status != "not_found" {
+		t.Fatalf("got %+v, %v, want not_found", status, err)
+	}
+}
+
 func TestGetTransactionStatusReturnsPendingWhenTransactionHasNoReceipt(t *testing.T) {
 	source := &fakeTransferRPC{}
 	setRPCResponse(t, source, "eth_getTransactionReceipt", nil)
