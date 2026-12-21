@@ -1,6 +1,6 @@
 # 002 · 钱包余额及 USDT 估值设计
 
-修订中 · 2026-12-21 · [Spec](spec.md) · [技术架构](../../architecture.md)
+已确认并实现 · 2026-12-21 · [Spec](spec.md) · [技术架构](../../architecture.md)
 
 已确认资产总览改用 [ConfluxScan eSpace Open API](https://evmapi.confluxscan.org/doc)。本轮持仓和估值范围以修订后的 Spec 为准，统一使用 USDT 作为报价币种。
 
@@ -24,7 +24,7 @@
 3. 优先复用持仓中的代币信息。需要补充元数据时才调用 `GET /token/tokeninfos`，每批最多 30 个合约，按合约地址关联结果。该接口不提供账户余额。
 4. 按 [Spec](spec.md#返回内容)筛选持仓并标记 `isWhitelisted`。Scan 提示部分代币可能缺失，返回索引来源、查询时间和覆盖提示，不推断统一的区块高度。
 
-持仓请求超时、业务状态失败、余额无效、缺失 CFX 或分页无法取完时，按 [MCP 规范](../../standards/mcp-tool-spec.md#错误处理)返回脱敏错误。不得用零余额填补缺失记录。
+持仓请求超时、业务状态失败、余额无效或分页无法取完时，按 [MCP 规范](../../standards/mcp-tool-spec.md#错误处理)返回脱敏错误。Scan 成功但未返回 native 行时，补充一条零余额 CFX，以满足 CFX 始终展示的要求。不得用零余额填补 ERC-20 或其他缺失记录。
 
 ## 金额与估值
 

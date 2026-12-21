@@ -70,6 +70,7 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 	if err != nil {
 		return AssetOverview{}, err
 	}
+	rows = ensureNativeCFX(rows)
 	rows, err = s.enrichMissingInfo(ctx, chainID, rows)
 	if err != nil {
 		return AssetOverview{}, err
@@ -90,7 +91,6 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 		ValuationStatus: "complete",
 	}
 	seen := make(map[string]scan.AccountToken)
-	hasNative := false
 	for _, row := range rows {
 		if row.Type != "native" && row.Type != "ERC20" {
 			continue
@@ -106,9 +106,6 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 			continue
 		}
 		seen[key] = row
-		if kind == "native" {
-			hasNative = true
-		}
 		amount, ok := new(big.Int).SetString(row.Amount, 10)
 		if !ok || amount.Sign() < 0 {
 			return AssetOverview{}, errors.New("asset balance is invalid")
@@ -150,10 +147,32 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 		}
 		result.Assets = append(result.Assets, item)
 	}
-	if !hasNative {
-		return AssetOverview{}, errors.New("Scan account tokens response has no native CFX")
-	}
 	return result, nil
+}
+
+func ensureNativeCFX(rows []scan.AccountToken) []scan.AccountToken {
+	for i := range rows {
+		if rows[i].Type != "native" {
+			continue
+		}
+		if rows[i].Name == "" {
+			rows[i].Name = "Conflux Network Token"
+		}
+		if rows[i].Symbol == "" {
+			rows[i].Symbol = "CFX"
+		}
+		if rows[i].Decimals == 0 {
+			rows[i].Decimals = 18
+		}
+		return rows
+	}
+	return append([]scan.AccountToken{{
+		Type:     "native",
+		Amount:   "0",
+		Name:     "Conflux Network Token",
+		Symbol:   "CFX",
+		Decimals: 18,
+	}}, rows...)
 }
 
 func (s *AssetService) enrichMissingInfo(ctx context.Context, chainID int, rows []scan.AccountToken) ([]scan.AccountToken, error) {

@@ -68,12 +68,13 @@ func TestAssetServiceOverviewRejectsInvalidAddressBeforeSourceCall(t *testing.T)
 	}
 }
 
-func TestAssetServiceOverviewRejectsMissingCFX(t *testing.T) {
+func TestAssetServiceOverviewSynthesizesZeroCFXWhenScanOmitsIt(t *testing.T) {
 	source := &fakeAssetSource{assets: []scan.AccountToken{{
 		Type: "ERC20", Contract: mainnetTokens[0].Address, Amount: "1", Name: mainnetTokens[0].Name, Symbol: mainnetTokens[0].Symbol, Decimals: mainnetTokens[0].Decimals,
 	}}}
-	if _, err := NewAssetService(source).GetAssetOverview(context.Background(), MainnetChainID, "0x672158893ce87d812befd2209bc1b7818fe48b2a"); err == nil {
-		t.Fatal("missing CFX must fail")
+	overview, err := NewAssetService(source).GetAssetOverview(context.Background(), MainnetChainID, "0x672158893ce87d812befd2209bc1b7818fe48b2a")
+	if err != nil || len(overview.Assets) != 2 || overview.Assets[0].Kind != "native" || overview.Assets[0].RawBalance != "0" {
+		t.Fatalf("missing CFX must be represented as zero balance: %+v, %v", overview, err)
 	}
 }
 
