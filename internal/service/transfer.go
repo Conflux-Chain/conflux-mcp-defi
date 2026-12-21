@@ -14,8 +14,6 @@ import (
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
-const transferFeeSafetyNumerator = 120
-
 type TransferService struct {
 	source infrarpc.Caller
 	now    func() time.Time
@@ -73,13 +71,6 @@ type TransactionStatus struct {
 	QueriedAt               string `json:"queriedAt"`
 }
 
-type evmTransaction struct {
-	From  string `json:"from"`
-	To    string `json:"to"`
-	Value string `json:"value,omitempty"`
-	Data  string `json:"data,omitempty"`
-}
-
 type transactionReceipt struct {
 	BlockNumber string `json:"blockNumber"`
 	Status      string `json:"status"`
@@ -107,7 +98,7 @@ func (s *TransferService) PrepareCFXTransfer(ctx context.Context, chainID int, f
 	if s == nil || s.source == nil {
 		return TransferPreparation{}, errors.New("RPC source is unavailable")
 	}
-	balance, err := s.nativeBalance(ctx, chainID, from)
+	balance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
 		return TransferPreparation{}, err
 	}
@@ -155,7 +146,7 @@ func (s *TransferService) PrepareCFXTransferAll(ctx context.Context, chainID int
 	if s == nil || s.source == nil {
 		return TransferPreparation{}, errors.New("RPC source is unavailable")
 	}
-	balance, err := s.nativeBalance(ctx, chainID, from)
+	balance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
 		return TransferPreparation{}, err
 	}
@@ -223,11 +214,11 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 		return TransferPreparation{}, errors.New("cannot encode ERC-20 transfer")
 	}
 	transaction := evmTransaction{From: from.Hex(), To: token.Hex(), Data: data}
-	gas, gasPrice, reservedFee, err := s.estimateFee(ctx, chainID, transaction)
+	gas, gasPrice, reservedFee, err := estimateFee(ctx, s.source, chainID, transaction)
 	if err != nil {
 		return TransferPreparation{}, errors.New("cannot estimate ERC-20 gas")
 	}
-	nativeBalance, err := s.nativeBalance(ctx, chainID, from)
+	nativeBalance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
 		return TransferPreparation{}, err
 	}
@@ -351,41 +342,9 @@ func (s *TransferService) blockSafetyStatus(ctx context.Context, chainID int, tr
 	return "not_safe"
 }
 
-func (s *TransferService) nativeBalance(ctx context.Context, chainID int, from common.Address) (*big.Int, error) {
-	var raw string
-	if err := s.source.Call(ctx, chainID, "eth_getBalance", &raw, from.Hex(), "latest"); err != nil {
-		return nil, errors.New("cannot read CFX balance")
-	}
-	return parseQuantity(raw, "CFX balance")
-}
-
 func (s *TransferService) estimateCFXFee(ctx context.Context, chainID int, from, to common.Address, value *big.Int) (gas, gasPrice, reservedFee *big.Int, err error) {
 	transaction := evmTransaction{From: from.Hex(), To: to.Hex(), Value: quantityHex(value)}
-	return s.estimateFee(ctx, chainID, transaction)
-}
-
-func (s *TransferService) estimateFee(ctx context.Context, chainID int, transaction evmTransaction) (gas, gasPrice, reservedFee *big.Int, err error) {
-	var gasRaw string
-	if err = s.source.Call(ctx, chainID, "eth_estimateGas", &gasRaw, transaction); err != nil {
-		return nil, nil, nil, errors.New("cannot estimate gas")
-	}
-	gas, err = parseQuantity(gasRaw, "gas estimate")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	var gasPriceRaw string
-	if err = s.source.Call(ctx, chainID, "eth_gasPrice", &gasPriceRaw); err != nil {
-		return nil, nil, nil, errors.New("cannot read gas price")
-	}
-	gasPrice, err = parseQuantity(gasPriceRaw, "gas price")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	rawFee := new(big.Int).Mul(gas, gasPrice)
-	reservedFee = new(big.Int).Mul(rawFee, big.NewInt(transferFeeSafetyNumerator))
-	reservedFee.Add(reservedFee, big.NewInt(99))
-	reservedFee.Quo(reservedFee, big.NewInt(100))
-	return gas, gasPrice, reservedFee, nil
+	return estimateFee(ctx, s.source, chainID, transaction)
 }
 
 func (s *TransferService) erc20Balance(ctx context.Context, chainID int, token, owner common.Address) (*big.Int, error) {
@@ -439,17 +398,6 @@ func validateTransferAddresses(chainID int, from, to common.Address) error {
 		return errors.New("recipient address cannot be zero")
 	}
 	return nil
-}
-
-func parseQuantity(raw, name string) (*big.Int, error) {
-	if !strings.HasPrefix(raw, "0x") || len(raw) == 2 {
-		return nil, errors.New(name + " is invalid")
-	}
-	value, ok := new(big.Int).SetString(raw[2:], 16)
-	if !ok || value.Sign() < 0 {
-		return nil, errors.New(name + " is invalid")
-	}
-	return value, nil
 }
 
 func quantityHex(value *big.Int) string {
