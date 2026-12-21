@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
@@ -34,9 +36,11 @@ type TransferPreparation struct {
 }
 
 type TransferBalanceCheck struct {
-	Balance    string `json:"balance"`
-	Required   string `json:"required"`
-	Sufficient bool   `json:"sufficient"`
+	Balance       string `json:"balance"`
+	Required      string `json:"required"`
+	TokenBalance  string `json:"tokenBalance,omitempty"`
+	TokenRequired string `json:"tokenRequired,omitempty"`
+	Sufficient    bool   `json:"sufficient"`
 }
 
 type TransferFeeEstimate struct {
@@ -119,6 +123,81 @@ func (s *TransferService) PrepareCFXTransfer(ctx context.Context, chainID int, f
 	}, nil
 }
 
+func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int, from, to, token common.Address, amount *big.Int) (TransferPreparation, error) {
+	if err := validateTransferAddresses(chainID, from, to); err != nil {
+		return TransferPreparation{}, err
+	}
+	if token == (common.Address{}) {
+		return TransferPreparation{}, errors.New("token address cannot be zero")
+	}
+	if amount == nil || amount.Sign() < 0 {
+		return TransferPreparation{}, errors.New("amount must be a non-negative integer")
+	}
+	if s == nil || s.source == nil {
+		return TransferPreparation{}, errors.New("RPC source is unavailable")
+	}
+	var code string
+	if err := s.source.Call(ctx, chainID, "eth_getCode", &code, token.Hex(), "latest"); err != nil {
+		return TransferPreparation{}, errors.New("cannot read token contract")
+	}
+	if strings.TrimPrefix(code, "0x") == "" {
+		return TransferPreparation{}, errors.New("token contract does not exist")
+	}
+	tokenBalance, err := s.erc20Balance(ctx, chainID, token, from)
+	if err != nil {
+		return TransferPreparation{}, err
+	}
+	if tokenBalance.Cmp(amount) < 0 {
+		return TransferPreparation{}, errors.New("insufficient ERC-20 balance")
+	}
+	data, err := encodeERC20Transfer(to, amount)
+	if err != nil {
+		return TransferPreparation{}, errors.New("cannot encode ERC-20 transfer")
+	}
+	transaction := evmTransaction{From: from.Hex(), To: token.Hex(), Data: data}
+	gas, gasPrice, reservedFee, err := s.estimateFee(ctx, chainID, transaction)
+	if err != nil {
+		return TransferPreparation{}, errors.New("cannot estimate ERC-20 gas")
+	}
+	nativeBalance, err := s.nativeBalance(ctx, chainID, from)
+	if err != nil {
+		return TransferPreparation{}, err
+	}
+	if nativeBalance.Cmp(reservedFee) < 0 {
+		return TransferPreparation{}, errors.New("insufficient CFX balance for network fee")
+	}
+	return TransferPreparation{
+		ChainID:   chainID,
+		From:      from.Hex(),
+		To:        to.Hex(),
+		AssetKind: "erc20",
+		Token:     token.Hex(),
+		Requested: amount.String(),
+		Amount:    amount.String(),
+		BalanceCheck: TransferBalanceCheck{
+			Balance:       nativeBalance.String(),
+			Required:      reservedFee.String(),
+			TokenBalance:  tokenBalance.String(),
+			TokenRequired: amount.String(),
+			Sufficient:    true,
+		},
+		FeeEstimate: TransferFeeEstimate{
+			Gas:         gas.String(),
+			GasPrice:    gasPrice.String(),
+			ReservedFee: reservedFee.String(),
+		},
+		WalletRequest: WalletRequest{
+			Method: "eth_sendTransaction",
+			Params: []WalletTransaction{{
+				From: from.Hex(),
+				To:   token.Hex(),
+				Data: data,
+			}},
+		},
+		QueriedAt: s.now().UTC().Format(time.RFC3339Nano),
+	}, nil
+}
+
 func (s *TransferService) nativeBalance(ctx context.Context, chainID int, from common.Address) (*big.Int, error) {
 	var raw string
 	if err := s.source.Call(ctx, chainID, "eth_getBalance", &raw, from.Hex(), "latest"); err != nil {
@@ -128,10 +207,14 @@ func (s *TransferService) nativeBalance(ctx context.Context, chainID int, from c
 }
 
 func (s *TransferService) estimateCFXFee(ctx context.Context, chainID int, from, to common.Address, value *big.Int) (gas, gasPrice, reservedFee *big.Int, err error) {
-	var gasRaw string
 	transaction := evmTransaction{From: from.Hex(), To: to.Hex(), Value: quantityHex(value)}
+	return s.estimateFee(ctx, chainID, transaction)
+}
+
+func (s *TransferService) estimateFee(ctx context.Context, chainID int, transaction evmTransaction) (gas, gasPrice, reservedFee *big.Int, err error) {
+	var gasRaw string
 	if err = s.source.Call(ctx, chainID, "eth_estimateGas", &gasRaw, transaction); err != nil {
-		return nil, nil, nil, errors.New("cannot estimate CFX gas")
+		return nil, nil, nil, errors.New("cannot estimate gas")
 	}
 	gas, err = parseQuantity(gasRaw, "gas estimate")
 	if err != nil {
@@ -150,6 +233,46 @@ func (s *TransferService) estimateCFXFee(ctx context.Context, chainID int, from,
 	reservedFee.Add(reservedFee, big.NewInt(99))
 	reservedFee.Quo(reservedFee, big.NewInt(100))
 	return gas, gasPrice, reservedFee, nil
+}
+
+func (s *TransferService) erc20Balance(ctx context.Context, chainID int, token, owner common.Address) (*big.Int, error) {
+	data, err := encodeERC20BalanceOf(owner)
+	if err != nil {
+		return nil, errors.New("cannot encode ERC-20 balance query")
+	}
+	var raw string
+	call := evmTransaction{From: owner.Hex(), To: token.Hex(), Data: data}
+	if err := s.source.Call(ctx, chainID, "eth_call", &raw, call, "latest"); err != nil {
+		return nil, errors.New("cannot read ERC-20 balance")
+	}
+	return parseQuantity(raw, "ERC-20 balance")
+}
+
+var erc20ABI = func() abi.ABI {
+	parsed, err := abi.JSON(strings.NewReader(`[
+        {"constant":true,"inputs":[{"name":"account","type":"address"}],"name":"balanceOf","outputs":[{"name":"","type":"uint256"}],"payable":false,"stateMutability":"view","type":"function"},
+        {"constant":false,"inputs":[{"name":"recipient","type":"address"},{"name":"amount","type":"uint256"}],"name":"transfer","outputs":[{"name":"","type":"bool"}],"payable":false,"stateMutability":"nonpayable","type":"function"}
+    ]`))
+	if err != nil {
+		panic(err)
+	}
+	return parsed
+}()
+
+func encodeERC20BalanceOf(owner common.Address) (string, error) {
+	data, err := erc20ABI.Pack("balanceOf", owner)
+	if err != nil {
+		return "", err
+	}
+	return hexutil.Encode(data), nil
+}
+
+func encodeERC20Transfer(to common.Address, amount *big.Int) (string, error) {
+	data, err := erc20ABI.Pack("transfer", to, amount)
+	if err != nil {
+		return "", err
+	}
+	return hexutil.Encode(data), nil
 }
 
 func validateTransferAddresses(chainID int, from, to common.Address) error {
