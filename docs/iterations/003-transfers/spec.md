@@ -104,10 +104,13 @@ CFX 支持明确金额转账和全部转出。ERC-20 必须提供明确的最小
 - 使用全零交易哈希调用 `get_transaction_status`，主网 `1030` 和测试网 `71` 均返回 `not_found`，并将 `resubmissionRecommended` 标记为 `true`。
 - 直接调用主网和测试网 RPC 的 `safe`、`finalized` 区块标签均返回区块数据。
 - 使用 Scan 文档示例地址在两网调用 CFX `amount: "all"`，服务均通过只读 RPC 完成检查并返回工具错误。该地址没有可用于正向转账准备的余额，未生成钱包请求。
+- 使用主网公开有余额地址完成 CFX 明确金额准备，返回 `eth_sendTransaction` 请求和十六进制 `value`。
+- 使用同一地址完成 CFX `amount: "all"` 准备，服务计算扣除预留网络费后的具体金额并返回钱包请求。
+- 使用同一网络公开 ERC-20 持仓地址完成标准 ERC-20 转账准备，返回目标代币合约和 `0xa9059cbb` `transfer` 数据。
+- 使用主网真实已执行交易哈希查询，返回 `executed`、确认区块数、`safe` 和 `not_finalized` 状态。
 
 ### 未验证项和限制
 
-- 未使用真实有余额账户验证 CFX 正金额、CFX 全部转出和 ERC-20 正余额的完整钱包请求。
-- 未在真实网络上取得可复现的 `pending`、`executed` 和 `failed` 交易哈希。
+- 未在真实网络上取得可复现的 `pending` 和 `failed` 交易哈希。
 - 本轮未执行钱包连接、签名、广播或任何资产发送。
 - `safe` 和 `finalized` 信息依赖当前 RPC 数据源，数据源不支持时返回不可用状态。
