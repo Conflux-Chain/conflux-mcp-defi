@@ -1,0 +1,81 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"math/big"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+)
+
+const transferFeeSafetyNumerator = 120
+
+var errCannotEstimateGas = errors.New("cannot estimate gas")
+
+type evmTransaction struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Value string `json:"value,omitempty"`
+	Data  string `json:"data,omitempty"`
+}
+
+func estimateFee(
+	ctx context.Context,
+	source infrarpc.Caller,
+	chainID int,
+	transaction evmTransaction,
+) (gas, gasPrice, reservedFee *big.Int, err error) {
+	if source == nil {
+		return nil, nil, nil, errors.New("RPC source is unavailable")
+	}
+	var gasRaw string
+	if err = source.Call(ctx, chainID, "eth_estimateGas", &gasRaw, transaction); err != nil {
+		return nil, nil, nil, errCannotEstimateGas
+	}
+	gas, err = parseQuantity(gasRaw, "gas estimate")
+	if err != nil {
+		return nil, nil, nil, errCannotEstimateGas
+	}
+	var gasPriceRaw string
+	if err = source.Call(ctx, chainID, "eth_gasPrice", &gasPriceRaw); err != nil {
+		return nil, nil, nil, errors.New("cannot read gas price")
+	}
+	gasPrice, err = parseQuantity(gasPriceRaw, "gas price")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rawFee := new(big.Int).Mul(gas, gasPrice)
+	reservedFee = new(big.Int).Mul(rawFee, big.NewInt(transferFeeSafetyNumerator))
+	reservedFee.Add(reservedFee, big.NewInt(99))
+	reservedFee.Quo(reservedFee, big.NewInt(100))
+	return gas, gasPrice, reservedFee, nil
+}
+
+func nativeBalance(
+	ctx context.Context,
+	source infrarpc.Caller,
+	chainID int,
+	owner common.Address,
+) (*big.Int, error) {
+	if source == nil {
+		return nil, errors.New("RPC source is unavailable")
+	}
+	var raw string
+	if err := source.Call(ctx, chainID, "eth_getBalance", &raw, owner.Hex(), "latest"); err != nil {
+		return nil, errors.New("cannot read CFX balance")
+	}
+	return parseQuantity(raw, "CFX balance")
+}
+
+func parseQuantity(raw, name string) (*big.Int, error) {
+	if len(raw) < 3 || raw[:2] != "0x" {
+		return nil, errors.New(name + " is invalid")
+	}
+	value, ok := new(big.Int).SetString(raw[2:], 16)
+	if !ok || value.Sign() < 0 {
+		return nil, errors.New(name + " is invalid")
+	}
+	return value, nil
+}

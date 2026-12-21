@@ -127,3 +127,30 @@ func TestPrepareCFXTransferOverStreamableHTTP(t *testing.T) {
 		t.Fatalf("unexpected wallet request: %s", block.Text)
 	}
 }
+
+func TestTransferErrorsRemainSanitized(t *testing.T) {
+	handler := defimcp.NewHandlerWithTransfer(nil, service.NewTransferService(mcpTransferRPC{}))
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "prepare_cfx_transfer", Arguments: map[string]any{
+		"chainId": 1030,
+		"from":    "0x1111111111111111111111111111111111111111",
+		"to":      "0x2222222222222222222222222222222222222222",
+		"amount":  "1.5",
+	}})
+	if err != nil || !result.IsError || result.StructuredContent != nil || len(result.Content) != 1 {
+		t.Fatalf("expected sanitized transfer error: %+v, %v", result, err)
+	}
+	block, ok := result.Content[0].(*mcp.TextContent)
+	if !ok || !strings.Contains(block.Text, "Check chainId") || strings.Contains(block.Text, "amount must be") {
+		t.Fatalf("unexpected transfer error text: %q", block.Text)
+	}
+}

@@ -13,22 +13,30 @@ func NewHandler(assetServices ...*service.AssetService) http.Handler {
 	if len(assetServices) > 0 {
 		assetService = assetServices[0]
 	}
-	return newHandler(assetService, nil)
+	return newHandler(assetService, nil, nil)
 }
 
 func NewHandlerWithTransfer(assetService *service.AssetService, transferService *service.TransferService) http.Handler {
-	return newHandler(assetService, transferService)
+	return NewHandlerWithTransferAndApproval(assetService, transferService, nil)
 }
 
-func newHandler(assetService *service.AssetService, transferService *service.TransferService) http.Handler {
+func NewHandlerWithTransferAndApproval(assetService *service.AssetService, transferService *service.TransferService, approvalService *service.ApprovalService) http.Handler {
+	return newHandler(assetService, transferService, approvalService)
+}
+
+func newHandler(assetService *service.AssetService, transferService *service.TransferService, approvalService *service.ApprovalService) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "conflux-defi-mcp", Version: "dev"}, nil)
-	registerTools(server, assetService, transferService)
+	registerTools(server, assetService, transferService, approvalService)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 }
 
-func registerTools(server *mcp.Server, assetService *service.AssetService, transferService *service.TransferService) {
+func registerTools(server *mcp.Server, assetService *service.AssetService, transferService *service.TransferService, approvalService *service.ApprovalService) {
 	registerAssetTools(server, assetService)
 	registerTransferTools(server, transferService)
+	registerApprovalTools(server, approvalService)
+	if transferService != nil || approvalService != nil {
+		server.AddReceivingMiddleware(transferErrors)
+	}
 }
