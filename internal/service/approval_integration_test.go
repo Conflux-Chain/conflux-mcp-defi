@@ -80,7 +80,10 @@ func TestERC20ApprovalReadOnlyIntegration(t *testing.T) {
 			defer client.Close()
 			var actualChainID hexutil.Uint64
 			if err := client.CallContext(ctx, &actualChainID, "eth_chainId"); err != nil {
-				t.Fatalf("RPC chainId preflight failed: %v", err)
+				if network.urlExplicit {
+					t.Fatalf("configured RPC chainId preflight failed: %v", err)
+				}
+				t.Skipf("default RPC chainId preflight unavailable at %s: %v", network.url, err)
 			}
 			if int(actualChainID) != network.chainID {
 				t.Fatalf("RPC endpoint returned chainId %d, want %d", actualChainID, network.chainID)
