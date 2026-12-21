@@ -31,7 +31,7 @@
 - 将 `amount` 按最小单位整数文本读入 `big.Int`。按 `decimals` 精确格式化可读余额，金额全程避免浮点解码和运算。
 - 已确认 Scan 的 `priceInUSDT` 作为 USDT 报价。输出保留 `priceQuote`、`quoteCurrency: "USDT"`、`priceSource` 和 `priceUpdatedAt`。
 - 用 `big.Rat` 计算 USDT 单价、单项估值和合计。先精确求和，输出时最多保留 18 位小数，半数远离零舍入，去掉小数末尾的零。
-- 报价缺失、过期或异常时保留余额，省略不可用的 USDT 数值，单项标记 `unavailable`，合计标记 `incomplete`。
+- 报价缺失、过期、非正值或缺少来源时保留余额，省略不可用的 USDT 数值，单项标记 `unavailable`，合计标记 `incomplete`。
 
 ## MCP 工具
 
@@ -40,7 +40,7 @@
 | 部分 | 字段 |
 |---|---|
 | 查询 | `chainId`、`address`（通过 `common.Address.Hex()` 输出校验和格式）、余额来源、查询时间和覆盖提示 |
-| 资产 | `kind`、`address`、`name`、`symbol`、`decimals`、`rawBalance`、`balance`、ERC-20 的 `isWhitelisted` |
+| 资产 | `kind`、`address`、`name`、`symbol`、`decimals`、`rawBalance`、`balance`、`quoteCurrency`、ERC-20 的 `isWhitelisted` |
 | 估值 | `priceQuote`、`quoteCurrency`、`valueQuote`、`valuationStatus`、价格来源和时间 |
 | 合计 | `totalQuote`、`quoteCurrency`、`valuationStatus` |
 

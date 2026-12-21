@@ -87,14 +87,22 @@ func (c *Client) ListAccountTokens(ctx context.Context, chainID int, account str
 		if response.Status != "1" {
 			return nil, errors.New("Scan account tokens request failed")
 		}
-		all = append(all, response.Result.List...)
-		if response.Result.Total < 0 || skip+len(response.Result.List) > response.Result.Total {
+		if response.Result == nil {
+			return nil, errors.New("Scan account tokens response is invalid")
+		}
+		if response.Result.Total == nil || response.Result.List == nil {
+			return nil, errors.New("Scan account tokens response is invalid")
+		}
+		total := *response.Result.Total
+		list := *response.Result.List
+		all = append(all, list...)
+		if total < 0 || skip+len(list) > total {
 			return nil, errors.New("Scan account tokens response has invalid total")
 		}
-		if skip+len(response.Result.List) == response.Result.Total {
+		if skip+len(list) == total {
 			return all, nil
 		}
-		if len(response.Result.List) != pageSize {
+		if len(list) != pageSize {
 			return nil, errors.New("Scan account tokens response is truncated")
 		}
 	}
@@ -119,7 +127,10 @@ func (c *Client) GetTokenInfos(ctx context.Context, chainID int, contracts []str
 		if response.Status != "1" {
 			return nil, errors.New("Scan token infos request failed")
 		}
-		all = append(all, response.Result...)
+		if response.Result == nil {
+			return nil, errors.New("Scan token infos response is invalid")
+		}
+		all = append(all, (*response.Result)...)
 	}
 	return all, nil
 }
@@ -155,26 +166,32 @@ func (c *Client) getJSON(ctx context.Context, endpoint string, query url.Values,
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("Scan request returned HTTP %d", response.StatusCode)
 	}
-	decoder := json.NewDecoder(io.LimitReader(response.Body, maxResponse+1))
-	if err := decoder.Decode(target); err != nil {
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
+	if err != nil {
+		return errors.New("Scan response cannot be read")
+	}
+	if len(body) > maxResponse {
+		return errors.New("Scan response is too large")
+	}
+	if err := json.Unmarshal(body, target); err != nil {
 		return errors.New("Scan response is invalid JSON")
 	}
 	return nil
 }
 
 type accountTokensResponse struct {
-	Status  string              `json:"status"`
-	Message string              `json:"message"`
-	Result  accountTokensResult `json:"result"`
+	Status  string               `json:"status"`
+	Message string               `json:"message"`
+	Result  *accountTokensResult `json:"result"`
 }
 
 type accountTokensResult struct {
-	Total int            `json:"total"`
-	List  []AccountToken `json:"list"`
+	Total *int            `json:"total"`
+	List  *[]AccountToken `json:"list"`
 }
 
 type tokenInfosResponse struct {
-	Status  string      `json:"status"`
-	Message string      `json:"message"`
-	Result  []TokenInfo `json:"result"`
+	Status  string       `json:"status"`
+	Message string       `json:"message"`
+	Result  *[]TokenInfo `json:"result"`
 }
