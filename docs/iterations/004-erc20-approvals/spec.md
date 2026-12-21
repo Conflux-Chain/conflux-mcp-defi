@@ -80,3 +80,24 @@ Token 通过合约地址指定，白名单状态不作为授权查询或授权�
 ## 下一阶段
 
 用户确认本 Spec 后，补充技术设计，明确 MCP 工具名称、输入输出 Schema、Service 接口、ABI 编码、网络费估算和测试方案。
+
+## 验收记录
+
+验证日期为 2026-12-21。代码在 Windows 工作区使用 Go 1.27.0 运行。模拟测试和真实网络核验均只读执行，未签名、未广播、未发送授权交易。
+
+### 模拟测试
+
+- `go test -race -count=1 ./...` 通过，覆盖两网 chainId、地址和金额校验、allowance 读取、标准 `approve` 编码、`amount: "0"` 撤销语义、网络费不足、zero-first 错误和 MCP 工具发现。
+- `go vet -tags=integration ./...`、`go build ./...` 和 `go mod tidy -diff` 通过，依赖无差异。
+- fake RPC 和 Streamable HTTP 测试验证只读声明、结构化响应、钱包请求字段和错误脱敏。该部分不代表真实网络验证。
+
+### 真实网络只读核验
+
+- `go test -tags=integration ./internal/service -run TestERC20ApprovalReadOnlyIntegration -count=1 -v` 在主网 `1030` 和测试网 `71` 均通过。
+- 两网均读取已部署 ERC-20 合约的 allowance，并完成 `approve(spender, 0)` 的 gas 估算、gas price 读取和 owner CFX 余额检查，返回可供钱包审阅的 `eth_sendTransaction` 请求。
+- 主网实际读取 allowance `0`、gas `38994`、预留网络费 `935856000000000`；测试网实际读取 allowance `0`、gas `26865`、预留网络费 `644760000000000`。
+- 集成测试拒绝未列入白名单的 RPC 方法。此次核验未调用 `eth_sendTransaction`、签名接口或其他写入方法，也未把准备结果当作授权已执行。
+
+### 验收结论
+
+验收表中的查询、设置、调整、撤销、余额规则、参数与网络校验、Token 校验、网络费不足、特殊 Token 和安全场景，模拟测试均通过。主网和测试网的 allowance 查询、零额度授权准备及只读 RPC 核验已通过。真实网络未验证授权交易实际上链后的结果，后续须使用通用交易状态工具按链上收据和实际收付核实。

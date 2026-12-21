@@ -134,3 +134,9 @@ Token 可通过合约地址指定，查询和准备不依赖白名单状态，�
 - 使用有足够 CFX 的公开地址完成授权交易估算和钱包请求检查。
 - 使用 `amount: "0"` 验证撤销交易的 ABI 数据。
 - 不签名、不广播、不发送授权交易，不以准备成功推断授权已生效。
+
+集成测试位于 `internal/service/approval_integration_test.go`，使用 `integration` build tag，默认测试不会执行。RPC 地址复用 `DEFI_MCP_RPC_MAINNET_URL` 和 `DEFI_MCP_RPC_TESTNET_URL`，未设置时使用两网官方 RPC。owner、Token 和 spender 可分别通过 `DEFI_MCP_APPROVAL_<NETWORK>_{OWNER,TOKEN,SPENDER}` 覆盖。默认 owner 使用 WCFX 合约地址，确保只读 gas 估算具备 CFX 余额。测试只允许 `eth_getCode`、`eth_call`、`eth_estimateGas`、`eth_gasPrice` 和 `eth_getBalance`。
+
+### Task 4 核验记录
+
+2026-12-21 在 Windows、Go 1.27.0 上运行 `go test -tags=integration ./internal/service -run TestERC20ApprovalReadOnlyIntegration -count=1 -v`。主网 allowance 为 `0`，gas 为 `38994`，预留网络费为 `935856000000000`；测试网 allowance 为 `0`，gas 为 `26865`，预留网络费为 `644760000000000`。两网均返回目标额度为 `0` 的标准 `approve` 请求。调用序列只包含允许的五种 RPC 方法，未调用签名、广播或交易发送方法。
