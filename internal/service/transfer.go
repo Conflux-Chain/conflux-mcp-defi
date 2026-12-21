@@ -61,11 +61,36 @@ type WalletTransaction struct {
 	Data  string `json:"data,omitempty"`
 }
 
+type TransactionStatus struct {
+	ChainID                 int    `json:"chainId"`
+	Hash                    string `json:"txHash"`
+	Status                  string `json:"status"`
+	BlockNumber             string `json:"blockNumber,omitempty"`
+	Confirmations           uint64 `json:"confirmations"`
+	SafeStatus              string `json:"safeStatus"`
+	FinalizedStatus         string `json:"finalizedStatus"`
+	ResubmissionRecommended bool   `json:"resubmissionRecommended"`
+	QueriedAt               string `json:"queriedAt"`
+}
+
 type evmTransaction struct {
 	From  string `json:"from"`
 	To    string `json:"to"`
 	Value string `json:"value,omitempty"`
 	Data  string `json:"data,omitempty"`
+}
+
+type transactionReceipt struct {
+	BlockNumber string `json:"blockNumber"`
+	Status      string `json:"status"`
+}
+
+type transactionLookup struct {
+	BlockNumber *string `json:"blockNumber"`
+}
+
+type blockLookup struct {
+	Number string `json:"number"`
 }
 
 func NewTransferService(source infrarpc.Caller) *TransferService {
@@ -239,6 +264,94 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 		},
 		QueriedAt: s.now().UTC().Format(time.RFC3339Nano),
 	}, nil
+}
+
+func (s *TransferService) GetTransactionStatus(ctx context.Context, chainID int, txHash common.Hash) (TransactionStatus, error) {
+	if chainID != MainnetChainID && chainID != TestnetChainID {
+		return TransactionStatus{}, errors.New("unsupported chainId")
+	}
+	if txHash == (common.Hash{}) {
+		return TransactionStatus{}, errors.New("transaction hash is invalid")
+	}
+	if s == nil || s.source == nil {
+		return TransactionStatus{}, errors.New("RPC source is unavailable")
+	}
+	base := TransactionStatus{
+		ChainID:         chainID,
+		Hash:            txHash.Hex(),
+		SafeStatus:      "not_applicable",
+		FinalizedStatus: "not_applicable",
+		QueriedAt:       s.now().UTC().Format(time.RFC3339Nano),
+	}
+	var receipt *transactionReceipt
+	if err := s.source.Call(ctx, chainID, "eth_getTransactionReceipt", &receipt, txHash.Hex()); err != nil {
+		return TransactionStatus{}, errors.New("cannot read transaction receipt")
+	}
+	if receipt == nil {
+		var transaction *transactionLookup
+		if err := s.source.Call(ctx, chainID, "eth_getTransactionByHash", &transaction, txHash.Hex()); err != nil {
+			return TransactionStatus{}, errors.New("cannot read transaction")
+		}
+		if transaction == nil {
+			base.Status = "not_found"
+			base.ResubmissionRecommended = true
+			return base, nil
+		}
+		base.Status = "pending"
+		return base, nil
+	}
+	blockNumber, err := parseQuantity(receipt.BlockNumber, "transaction block number")
+	if err != nil {
+		return TransactionStatus{}, err
+	}
+	switch receipt.Status {
+	case "0x1":
+		base.Status = "executed"
+	case "0x0":
+		base.Status = "failed"
+	default:
+		return TransactionStatus{}, errors.New("transaction receipt status is invalid")
+	}
+	var latestRaw string
+	if err := s.source.Call(ctx, chainID, "eth_blockNumber", &latestRaw); err != nil {
+		return TransactionStatus{}, errors.New("cannot read latest block")
+	}
+	latest, err := parseQuantity(latestRaw, "latest block number")
+	if err != nil {
+		return TransactionStatus{}, err
+	}
+	base.BlockNumber = blockNumber.String()
+	if latest.Cmp(blockNumber) >= 0 {
+		confirmations := new(big.Int).Add(new(big.Int).Sub(latest, blockNumber), big.NewInt(1))
+		if !confirmations.IsUint64() {
+			return TransactionStatus{}, errors.New("confirmation count is too large")
+		}
+		base.Confirmations = confirmations.Uint64()
+	}
+	base.SafeStatus = s.blockSafetyStatus(ctx, chainID, blockNumber, "safe")
+	base.FinalizedStatus = s.blockSafetyStatus(ctx, chainID, blockNumber, "finalized")
+	return base, nil
+}
+
+func (s *TransferService) blockSafetyStatus(ctx context.Context, chainID int, transactionBlock *big.Int, tag string) string {
+	var block *blockLookup
+	if err := s.source.Call(ctx, chainID, "eth_getBlockByNumber", &block, tag, false); err != nil || block == nil {
+		return "unavailable"
+	}
+	blockNumber, err := parseQuantity(block.Number, tag+" block number")
+	if err != nil {
+		return "unavailable"
+	}
+	if transactionBlock.Cmp(blockNumber) <= 0 {
+		if tag == "finalized" {
+			return "finalized"
+		}
+		return "safe"
+	}
+	if tag == "finalized" {
+		return "not_finalized"
+	}
+	return "not_safe"
 }
 
 func (s *TransferService) nativeBalance(ctx context.Context, chainID int, from common.Address) (*big.Int, error) {

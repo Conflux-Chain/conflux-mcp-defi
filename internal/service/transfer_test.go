@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"strings"
@@ -11,14 +12,17 @@ import (
 )
 
 type fakeTransferRPC struct {
-	calls    []string
-	balance  string
-	token    string
-	code     string
-	gas      string
-	gasPrice string
-	err      error
-	args     map[string][]any
+	calls          []string
+	balance        string
+	token          string
+	code           string
+	gas            string
+	gasPrice       string
+	err            error
+	args           map[string][]any
+	responses      map[string]json.RawMessage
+	blockResponses map[string]json.RawMessage
+	methodErrors   map[string]error
 }
 
 func (f *fakeTransferRPC) Call(_ context.Context, _ int, method string, result any, args ...any) error {
@@ -29,6 +33,19 @@ func (f *fakeTransferRPC) Call(_ context.Context, _ int, method string, result a
 	f.args[method] = args
 	if f.err != nil {
 		return f.err
+	}
+	if err := f.methodErrors[method]; err != nil {
+		return err
+	}
+	if method == "eth_getBlockByNumber" && len(args) > 0 {
+		if tag, ok := args[0].(string); ok {
+			if raw, found := f.blockResponses[tag]; found {
+				return json.Unmarshal(raw, result)
+			}
+		}
+	}
+	if raw, ok := f.responses[method]; ok {
+		return json.Unmarshal(raw, result)
 	}
 	var value string
 	switch method {
@@ -51,6 +68,94 @@ func (f *fakeTransferRPC) Call(_ context.Context, _ int, method string, result a
 	}
 	*target = value
 	return nil
+}
+
+func setRPCResponse(t *testing.T, source *fakeTransferRPC, method string, value any) {
+	t.Helper()
+	if source.responses == nil {
+		source.responses = make(map[string]json.RawMessage)
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.responses[method] = raw
+}
+
+func setRPCBlockResponse(t *testing.T, source *fakeTransferRPC, tag string, value any) {
+	t.Helper()
+	if source.blockResponses == nil {
+		source.blockResponses = make(map[string]json.RawMessage)
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.blockResponses[tag] = raw
+}
+
+func TestGetTransactionStatusReturnsNotFoundAndResubmissionAdvice(t *testing.T) {
+	source := &fakeTransferRPC{}
+	setRPCResponse(t, source, "eth_getTransactionReceipt", nil)
+	setRPCResponse(t, source, "eth_getTransactionByHash", nil)
+	service := NewTransferService(source)
+
+	status, err := service.GetTransactionStatus(context.Background(), MainnetChainID, common.HexToHash("0x1234"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "not_found" || !status.ResubmissionRecommended || len(source.calls) != 2 {
+		t.Fatalf("unexpected not-found status: %+v, calls=%v", status, source.calls)
+	}
+}
+
+func TestGetTransactionStatusReturnsPendingWhenTransactionHasNoReceipt(t *testing.T) {
+	source := &fakeTransferRPC{}
+	setRPCResponse(t, source, "eth_getTransactionReceipt", nil)
+	setRPCResponse(t, source, "eth_getTransactionByHash", map[string]any{"hash": "0x1234", "blockNumber": nil})
+	service := NewTransferService(source)
+
+	status, err := service.GetTransactionStatus(context.Background(), TestnetChainID, common.HexToHash("0x1234"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "pending" || status.Confirmations != 0 || status.SafeStatus != "not_applicable" || status.FinalizedStatus != "not_applicable" {
+		t.Fatalf("unexpected pending status: %+v", status)
+	}
+}
+
+func TestGetTransactionStatusReportsExecutionAndConfirmations(t *testing.T) {
+	source := &fakeTransferRPC{}
+	setRPCResponse(t, source, "eth_getTransactionReceipt", map[string]any{"status": "0x1", "blockNumber": "0x10"})
+	setRPCResponse(t, source, "eth_blockNumber", "0x12")
+	setRPCBlockResponse(t, source, "safe", map[string]any{"number": "0x11"})
+	setRPCBlockResponse(t, source, "finalized", map[string]any{"number": "0xf"})
+	service := NewTransferService(source)
+
+	status, err := service.GetTransactionStatus(context.Background(), MainnetChainID, common.HexToHash("0x1234"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "executed" || status.BlockNumber != "16" || status.Confirmations != 3 || status.SafeStatus != "safe" || status.FinalizedStatus != "not_finalized" {
+		t.Fatalf("unexpected executed status: %+v", status)
+	}
+}
+
+func TestGetTransactionStatusReportsFailedReceipt(t *testing.T) {
+	source := &fakeTransferRPC{}
+	setRPCResponse(t, source, "eth_getTransactionReceipt", map[string]any{"status": "0x0", "blockNumber": "0x10"})
+	setRPCResponse(t, source, "eth_blockNumber", "0x10")
+	setRPCBlockResponse(t, source, "safe", map[string]any{"number": "0x10"})
+	setRPCBlockResponse(t, source, "finalized", map[string]any{"number": "0x10"})
+	service := NewTransferService(source)
+
+	status, err := service.GetTransactionStatus(context.Background(), MainnetChainID, common.HexToHash("0x1234"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "failed" || status.Confirmations != 1 {
+		t.Fatalf("unexpected failed status: %+v", status)
+	}
 }
 
 func TestPrepareERC20TransferBuildsStandardTransferRequest(t *testing.T) {
