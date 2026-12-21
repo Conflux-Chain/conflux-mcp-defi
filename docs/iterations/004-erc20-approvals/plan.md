@@ -309,11 +309,11 @@ git commit -m "docs: record iteration 004 approval verification"
 - Consumes: Tasks 1–4 的代码、测试、文档和 CI 结果。
 - Produces: 用户可评审的功能分支和 PR，以及逐项验收证据。
 
-- [ ] **Step 1: 对照 Spec 做自审**
+- [x] **Step 1: 对照 Spec 做自审**
 
 逐项检查查询、设置、调整、撤销、余额规则、zero-first 错误、MCP Schema、错误脱敏和安全红线。确认代码中没有私钥、助记词、签名、广播或任意 calldata 入口。
 
-- [ ] **Step 2: 检查提交和工作区**
+- [x] **Step 2: 检查提交和工作区**
 
 Run: `git diff --check`
 Run: `git status --short --branch`
