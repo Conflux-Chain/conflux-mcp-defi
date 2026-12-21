@@ -12,6 +12,8 @@ import (
 
 const transferFeeSafetyNumerator = 120
 
+var errCannotEstimateGas = errors.New("cannot estimate gas")
+
 type evmTransaction struct {
 	From  string `json:"from"`
 	To    string `json:"to"`
@@ -30,7 +32,7 @@ func estimateFee(
 	}
 	var gasRaw string
 	if err = source.Call(ctx, chainID, "eth_estimateGas", &gasRaw, transaction); err != nil {
-		return nil, nil, nil, errors.New("cannot estimate gas")
+		return nil, nil, nil, errCannotEstimateGas
 	}
 	gas, err = parseQuantity(gasRaw, "gas estimate")
 	if err != nil {

@@ -1,0 +1,185 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+)
+
+type fakeApprovalRPC struct {
+	calls          []string
+	code           string
+	allowance      string
+	gas            string
+	gasPrice       string
+	balance        string
+	methodErrors   map[string]error
+	responses      map[string]json.RawMessage
+	estimateCalls  int
+	estimateErrors []error
+}
+
+func (f *fakeApprovalRPC) Call(_ context.Context, _ int, method string, result any, _ ...any) error {
+	f.calls = append(f.calls, method)
+	if f.methodErrors != nil {
+		if err := f.methodErrors[method]; err != nil {
+			return err
+		}
+	}
+	if method == "eth_estimateGas" {
+		index := f.estimateCalls
+		f.estimateCalls++
+		if index < len(f.estimateErrors) && f.estimateErrors[index] != nil {
+			return f.estimateErrors[index]
+		}
+	}
+	if f.responses != nil {
+		if raw, ok := f.responses[method]; ok {
+			return json.Unmarshal(raw, result)
+		}
+	}
+	value := ""
+	switch method {
+	case "eth_getCode":
+		value = f.code
+	case "eth_call":
+		value = f.allowance
+	case "eth_estimateGas":
+		value = f.gas
+	case "eth_gasPrice":
+		value = f.gasPrice
+	case "eth_getBalance":
+		value = f.balance
+	default:
+		return errors.New("unexpected RPC method " + method)
+	}
+	target, ok := result.(*string)
+	if !ok {
+		return errors.New("result must be *string")
+	}
+	*target = value
+	return nil
+}
+
+func approvalFixture() (*fakeApprovalRPC, common.Address, common.Address, common.Address) {
+	return &fakeApprovalRPC{code: "0x6000", allowance: "0x2a", gas: "0xea60", gasPrice: "0x2", balance: "0x100000"},
+		common.HexToAddress("0x1111111111111111111111111111111111111111"),
+		common.HexToAddress("0x2222222222222222222222222222222222222222"),
+		common.HexToAddress("0x3333333333333333333333333333333333333333")
+}
+
+func TestGetERC20AllowanceReadsAllowance(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	got, err := NewApprovalService(source).GetERC20Allowance(context.Background(), MainnetChainID, owner, token, spender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Allowance != "42" || got.Owner != owner.Hex() || got.Token != token.Hex() || got.Spender != spender.Hex() || got.QueriedAt == "" {
+		t.Fatalf("unexpected allowance: %+v", got)
+	}
+	if strings.Join(source.calls, ",") != "eth_getCode,eth_call" {
+		t.Fatalf("unexpected RPC call order: %v", source.calls)
+	}
+}
+
+func TestPrepareERC20ApprovalBuildsApproveRequest(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	got, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CurrentAllowance != "42" || got.TargetAllowance != "1000" || got.FeeEstimate.ReservedFee != "144000" {
+		t.Fatalf("unexpected preparation: %+v", got)
+	}
+	if strings.Join(source.calls, ",") != "eth_getCode,eth_call,eth_estimateGas,eth_gasPrice,eth_getBalance" {
+		t.Fatalf("unexpected RPC call order: %v", source.calls)
+	}
+	if got.WalletRequest.Method != "eth_sendTransaction" || len(got.WalletRequest.Params) != 1 {
+		t.Fatalf("unexpected wallet request: %+v", got.WalletRequest)
+	}
+	tx := got.WalletRequest.Params[0]
+	if tx.From != owner.Hex() || tx.To != token.Hex() || tx.Value != "" || !strings.HasPrefix(tx.Data, "0x095ea7b3") {
+		t.Fatalf("unexpected approval transaction: %+v", tx)
+	}
+}
+
+func TestPrepareERC20ApprovalAllowsZeroWithoutTokenBalance(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	source.allowance = "0x0"
+	got, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TargetAllowance != "0" || !strings.HasPrefix(got.WalletRequest.Params[0].Data, "0x095ea7b3") || !strings.HasSuffix(got.WalletRequest.Params[0].Data, strings.Repeat("0", 64)) {
+		t.Fatalf("unexpected zero approval: %+v", got)
+	}
+	for _, method := range source.calls {
+		if method == "eth_getTokenBalance" {
+			t.Fatal("approval preparation must not read token balance")
+		}
+	}
+}
+
+func TestPrepareERC20ApprovalRejectsInsufficientNativeBalance(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	source.balance = "0x1"
+	_, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
+	if err == nil || !strings.Contains(err.Error(), "insufficient CFX balance") {
+		t.Fatalf("got %v, want insufficient native balance", err)
+	}
+}
+
+func TestPrepareERC20ApprovalReportsResetRequired(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	source.estimateErrors = []error{errors.New("execution reverted"), nil}
+	_, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
+	if err == nil || err.Error() != "allowance must be reset to zero before setting a new non-zero amount" {
+		t.Fatalf("got %v, want reset-required error", err)
+	}
+	if strings.Join(source.calls, ",") != "eth_getCode,eth_call,eth_estimateGas,eth_estimateGas" {
+		t.Fatalf("unexpected reset probe sequence: %v", source.calls)
+	}
+}
+
+func TestApprovalRejectsZeroAddressesAndNegativeAmount(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	service := NewApprovalService(source)
+	cases := []struct {
+		name                  string
+		owner, token, spender common.Address
+		amount                *big.Int
+		want                  string
+	}{
+		{"zero owner", common.Address{}, token, spender, big.NewInt(1), "owner address"},
+		{"zero token", owner, common.Address{}, spender, big.NewInt(1), "token address"},
+		{"zero spender", owner, token, common.Address{}, big.NewInt(1), "spender address"},
+		{"negative amount", owner, token, spender, big.NewInt(-1), "non-negative integer"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := service.PrepareERC20Approval(context.Background(), MainnetChainID, tc.owner, tc.token, tc.spender, tc.amount)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestERC20ApprovalEncodingUsesStandardSelector(t *testing.T) {
+	spender := common.HexToAddress("0x3333333333333333333333333333333333333333")
+	data, err := encodeERC20Approve(spender, big.NewInt(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(data, "0x095ea7b3") {
+		t.Fatalf("unexpected approve selector: %s", data)
+	}
+	if _, err := encodeERC20Allowance(common.Address{}, spender); err != nil {
+		t.Fatal(err)
+	}
+}

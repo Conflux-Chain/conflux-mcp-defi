@@ -363,7 +363,9 @@ func (s *TransferService) erc20Balance(ctx context.Context, chainID int, token, 
 var erc20ABI = func() abi.ABI {
 	parsed, err := abi.JSON(strings.NewReader(`[
         {"constant":true,"inputs":[{"name":"account","type":"address"}],"name":"balanceOf","outputs":[{"name":"","type":"uint256"}],"payable":false,"stateMutability":"view","type":"function"},
-        {"constant":false,"inputs":[{"name":"recipient","type":"address"},{"name":"amount","type":"uint256"}],"name":"transfer","outputs":[{"name":"","type":"bool"}],"payable":false,"stateMutability":"nonpayable","type":"function"}
+        {"constant":true,"inputs":[{"name":"owner","type":"address"},{"name":"spender","type":"address"}],"name":"allowance","outputs":[{"name":"","type":"uint256"}],"payable":false,"stateMutability":"view","type":"function"},
+        {"constant":false,"inputs":[{"name":"recipient","type":"address"},{"name":"amount","type":"uint256"}],"name":"transfer","outputs":[{"name":"","type":"bool"}],"payable":false,"stateMutability":"nonpayable","type":"function"},
+        {"constant":false,"inputs":[{"name":"spender","type":"address"},{"name":"amount","type":"uint256"}],"name":"approve","outputs":[{"name":"","type":"bool"}],"payable":false,"stateMutability":"nonpayable","type":"function"}
     ]`))
 	if err != nil {
 		panic(err)
@@ -381,6 +383,22 @@ func encodeERC20BalanceOf(owner common.Address) (string, error) {
 
 func encodeERC20Transfer(to common.Address, amount *big.Int) (string, error) {
 	data, err := erc20ABI.Pack("transfer", to, amount)
+	if err != nil {
+		return "", err
+	}
+	return hexutil.Encode(data), nil
+}
+
+func encodeERC20Allowance(owner, spender common.Address) (string, error) {
+	data, err := erc20ABI.Pack("allowance", owner, spender)
+	if err != nil {
+		return "", err
+	}
+	return hexutil.Encode(data), nil
+}
+
+func encodeERC20Approve(spender common.Address, amount *big.Int) (string, error) {
+	data, err := erc20ABI.Pack("approve", spender, amount)
 	if err != nil {
 		return "", err
 	}
