@@ -179,6 +179,9 @@ func TestWhitelistOverStreamableHTTP(t *testing.T) {
 			t.Errorf("missing overview output field %q", field)
 		}
 	}
+	if overviewOutput.Properties["assets"] == nil || overviewOutput.Properties["assets"].Items == nil || !slices.Contains(overviewOutput.Properties["assets"].Items.Required, "quoteCurrency") {
+		t.Errorf("asset items must require quoteCurrency: %v", overview.OutputSchema)
+	}
 }
 
 type testAssetSource struct{}

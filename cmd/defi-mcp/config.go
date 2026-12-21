@@ -82,7 +82,7 @@ func validateListenAddress(addr string) error {
 
 func validateHTTPURL(key, value string) error {
 	parsed, err := url.Parse(value)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return errors.New(key + " must be an http(s) URL")
 	}
 	return nil
