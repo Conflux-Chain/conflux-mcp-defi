@@ -92,6 +92,71 @@ func TestAssetServiceOverviewEnrichesMissingTokenInfo(t *testing.T) {
 	}
 }
 
+func TestAssetServiceOverviewPreservesZeroTokenDecimals(t *testing.T) {
+	const contract = "0x1111111111111111111111111111111111111111"
+	source := &fakeAssetSource{
+		assets: []scan.AccountToken{
+			{Type: "native", Amount: "0", Symbol: "CFX", Decimals: 18},
+			{Type: "ERC20", Contract: contract, Amount: "1"},
+		},
+		infos: []scan.TokenInfo{{Contract: contract, Name: "Zero Decimal", Symbol: "ZERO", Decimals: 18}},
+	}
+	overview, err := NewAssetService(source).GetAssetOverview(context.Background(), MainnetChainID, "0x672158893ce87d812befd2209bc1b7818fe48b2a")
+	if err != nil || len(overview.Assets) != 2 || overview.Assets[1].Decimals != 0 || overview.Assets[1].Balance != "1" {
+		t.Fatalf("zero token decimals must be preserved: %+v, %v", overview, err)
+	}
+}
+
+func TestAssetServiceOverviewRequiresReliablePositiveQuote(t *testing.T) {
+	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	updatedAt := now.Format(time.RFC3339)
+	source := &fakeAssetSource{assets: []scan.AccountToken{
+		{Type: "native", Amount: "0", Symbol: "CFX", Decimals: 18, PriceInUSDT: "0", PriceSource: "test", PriceUpdatedAt: updatedAt},
+		{Type: "ERC20", Contract: mainnetTokens[0].Address, Amount: "1", Name: mainnetTokens[0].Name, Symbol: mainnetTokens[0].Symbol, Decimals: mainnetTokens[0].Decimals, PriceInUSDT: "1", PriceUpdatedAt: updatedAt},
+	}}
+	service := NewAssetService(source)
+	service.now = func() time.Time { return now }
+	overview, err := service.GetAssetOverview(context.Background(), MainnetChainID, "0x672158893ce87d812befd2209bc1b7818fe48b2a")
+	if err != nil || overview.ValuationStatus != "incomplete" || overview.TotalQuote != "0" || overview.Assets[0].ValuationStatus != "unavailable" || overview.Assets[1].ValuationStatus != "unavailable" {
+		t.Fatalf("unreliable quotes must remain unavailable: %+v, %v", overview, err)
+	}
+}
+
+func TestAssetServiceOverviewRejectsStaleQuote(t *testing.T) {
+	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	source := &fakeAssetSource{assets: []scan.AccountToken{
+		{Type: "native", Amount: "0", Symbol: "CFX", Decimals: 18, PriceInUSDT: "1", PriceSource: "test", PriceUpdatedAt: now.Add(-25 * time.Hour).Format(time.RFC3339)},
+	}}
+	service := NewAssetService(source)
+	service.now = func() time.Time { return now }
+	overview, err := service.GetAssetOverview(context.Background(), MainnetChainID, "0x672158893ce87d812befd2209bc1b7818fe48b2a")
+	if err != nil || overview.ValuationStatus != "incomplete" || overview.Assets[0].ValuationStatus != "unavailable" {
+		t.Fatalf("stale quote must remain unavailable: %+v, %v", overview, err)
+	}
+}
+
+func TestAssetServiceOverviewRejectsConflictingDuplicate(t *testing.T) {
+	source := &fakeAssetSource{assets: []scan.AccountToken{
+		{Type: "native", Amount: "0", Symbol: "CFX", Decimals: 18},
+		{Type: "native", Amount: "1", Symbol: "CFX", Decimals: 18},
+	}}
+	if _, err := NewAssetService(source).GetAssetOverview(context.Background(), MainnetChainID, "0x672158893ce87d812befd2209bc1b7818fe48b2a"); err == nil {
+		t.Fatal("conflicting duplicate balances must fail")
+	}
+}
+
+func TestAssetServiceOverviewKeepsSameSymbolContractsSeparate(t *testing.T) {
+	source := &fakeAssetSource{assets: []scan.AccountToken{
+		{Type: "native", Amount: "0", Symbol: "CFX", Decimals: 18},
+		{Type: "ERC20", Contract: "0x1111111111111111111111111111111111111111", Amount: "1", Name: "USDC One", Symbol: "USDC", Decimals: 6},
+		{Type: "ERC20", Contract: "0x2222222222222222222222222222222222222222", Amount: "2", Name: "USDC Two", Symbol: "USDC", Decimals: 6},
+	}}
+	overview, err := NewAssetService(source).GetAssetOverview(context.Background(), MainnetChainID, "0x672158893ce87d812befd2209bc1b7818fe48b2a")
+	if err != nil || len(overview.Assets) != 3 || overview.Assets[1].Symbol != overview.Assets[2].Symbol || overview.Assets[1].Address == overview.Assets[2].Address {
+		t.Fatalf("same-symbol contracts must remain separate: %+v, %v", overview, err)
+	}
+}
+
 func TestAssetServiceOverviewIgnoresNFTRows(t *testing.T) {
 	source := &fakeAssetSource{assets: []scan.AccountToken{
 		{Type: "native", Amount: "0", Symbol: "CFX", Decimals: 18},

@@ -47,6 +47,7 @@ type AssetOverviewItem struct {
 	Decimals        uint8   `json:"decimals"`
 	RawBalance      string  `json:"rawBalance"`
 	Balance         string  `json:"balance"`
+	QuoteCurrency   string  `json:"quoteCurrency"`
 	IsWhitelisted   *bool   `json:"isWhitelisted,omitempty"`
 	PriceQuote      *string `json:"priceQuote,omitempty"`
 	ValueQuote      *string `json:"valueQuote,omitempty"`
@@ -121,8 +122,9 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 			Decimals:        row.Decimals,
 			RawBalance:      amount.String(),
 			Balance:         formatUnits(amount, row.Decimals),
+			QuoteCurrency:   "USDT",
 			ValuationStatus: "unavailable",
-			PriceSource:     row.PriceSource,
+			PriceSource:     quoteSource(row),
 			PriceUpdatedAt:  row.PriceUpdatedAt,
 		}
 		if kind != "native" {
@@ -209,9 +211,6 @@ func (s *AssetService) enrichMissingInfo(ctx context.Context, chainID int, rows 
 		if rows[i].Symbol == "" {
 			rows[i].Symbol = info.Symbol
 		}
-		if rows[i].Decimals == 0 {
-			rows[i].Decimals = info.Decimals
-		}
 		if rows[i].PriceInUSDT == "" {
 			rows[i].PriceInUSDT = info.PriceInUSDT
 			rows[i].PriceSource = info.PriceSource
@@ -253,7 +252,7 @@ func normalizeAssetRow(row scan.AccountToken) (kind, key string, err error) {
 
 func quoteValue(row scan.AccountToken, amount *big.Int, now time.Time) (value, price *big.Rat, available bool) {
 	price, ok := new(big.Rat).SetString(row.PriceInUSDT)
-	if !ok || price.Sign() < 0 || row.PriceUpdatedAt == "" {
+	if !ok || price.Sign() <= 0 || quoteSource(row) == "" || row.PriceUpdatedAt == "" {
 		return nil, nil, false
 	}
 	updated, err := time.Parse(time.RFC3339, row.PriceUpdatedAt)
@@ -263,6 +262,13 @@ func quoteValue(row scan.AccountToken, amount *big.Int, now time.Time) (value, p
 	base := new(big.Rat).SetInt(amount)
 	base.Quo(base, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(row.Decimals)), nil)))
 	return new(big.Rat).Mul(base, price), price, true
+}
+
+func quoteSource(row scan.AccountToken) string {
+	if source := strings.TrimSpace(row.PriceSource); source != "" {
+		return source
+	}
+	return strings.TrimSpace(row.QuoteURL)
 }
 
 func formatUnits(amount *big.Int, decimals uint8) string {

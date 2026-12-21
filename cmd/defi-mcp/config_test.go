@@ -75,6 +75,8 @@ func TestServiceConfig(t *testing.T) {
 		{"file", "DEFI_MCP_SCAN_MAINNET_URL=https://main.example\nDEFI_MCP_SCAN_TESTNET_URL=https://test.example", "", "", "https://main.example", "https://test.example", ""},
 		{"environment override", "DEFI_MCP_SCAN_MAINNET_URL=https://file.example", "https://env.example", "", "https://env.example", defaultTestnet, ""},
 		{"invalid mainnet", "", "ftp://main.example", "", "", "", "DEFI_MCP_SCAN_MAINNET_URL"},
+		{"mainnet query", "", "https://main.example/api?token=x", "", "", "", "DEFI_MCP_SCAN_MAINNET_URL"},
+		{"testnet fragment", "", "", "https://test.example/api#fragment", "", "", "DEFI_MCP_SCAN_TESTNET_URL"},
 		{"empty testnet", "DEFI_MCP_SCAN_TESTNET_URL=", "", "", "", "", "DEFI_MCP_SCAN_TESTNET_URL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
