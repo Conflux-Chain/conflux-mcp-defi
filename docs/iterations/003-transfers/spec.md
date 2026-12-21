@@ -1,6 +1,6 @@
 # 003 · CFX、ERC-20 转账及转账结果核验
 
-草稿 · 待确认 · 2026-12-21 · [PRD](../../PRD.md#转账) · [工程流程](../../standards/workflow.md)
+已实现 · 待用户验收 · 2026-12-21 · [PRD](../../PRD.md#转账) · [工程流程](../../standards/workflow.md)
 
 ## 交付范围
 
@@ -83,6 +83,31 @@ CFX 支持明确金额转账和全部转出。ERC-20 必须提供明确的最小
 
 ## 下一阶段
 
-规格确认后进入技术设计，确定 MCP 工具名称、完整输出 Schema、全部转出计算方式、钱包交易请求字段、RPC 数据源和测试方案。
+提交 PR 供用户评审，按验收记录补充真实验证结果，用户批准后再合并。
 
+## 验收记录
 
+验证日期为 2026-12-21。服务使用 Go 1.27.0 在 Windows 工作区运行，MCP 通过 Streamable HTTP 暴露。
+
+### 模拟测试
+
+- `go test -race -count=1 ./...` 通过，覆盖配置、RPC 路由、CFX 明确金额、CFX 全部转出、ERC-20 ABI、四种交易状态和 MCP 工具发现。
+- `go vet -tags=integration ./...` 通过。
+- `go build ./...` 通过。
+- `go mod tidy -diff` 无差异。
+- `httptest.Server` 覆盖两网 RPC 路由、RPC 错误、超时、钱包请求字段、余额不足、标准 ERC-20 调用和 safe/finalized 状态。
+
+### 真实 MCP 和 Conflux eSpace 只读验证
+
+- 启动 `go run ./cmd/defi-mcp` 后，`GET /health` 返回 `200 OK` 和 `OK`。
+- `tools/list` 发现 5 个工具，包含 `prepare_cfx_transfer`、`prepare_erc20_transfer` 和 `get_transaction_status`。
+- 使用全零交易哈希调用 `get_transaction_status`，主网 `1030` 和测试网 `71` 均返回 `not_found`，并将 `resubmissionRecommended` 标记为 `true`。
+- 直接调用主网和测试网 RPC 的 `safe`、`finalized` 区块标签均返回区块数据。
+- 使用 Scan 文档示例地址在两网调用 CFX `amount: "all"`，服务均通过只读 RPC 完成检查并返回工具错误。该地址没有可用于正向转账准备的余额，未生成钱包请求。
+
+### 未验证项和限制
+
+- 未使用真实有余额账户验证 CFX 正金额、CFX 全部转出和 ERC-20 正余额的完整钱包请求。
+- 未在真实网络上取得可复现的 `pending`、`executed` 和 `failed` 交易哈希。
+- 本轮未执行钱包连接、签名、广播或任何资产发送。
+- `safe` 和 `finalized` 信息依赖当前 RPC 数据源，数据源不支持时返回不可用状态。

@@ -1,6 +1,6 @@
 # 003 · CFX、ERC-20 转账及转账结果核验计划
 
-草稿 · 待确认 · 2026-12-21 · [Spec](spec.md) · [Design](design.md) · [工程流程](../../standards/workflow.md)
+已完成 · 2026-12-21 · [Spec](spec.md) · [Design](design.md) · [工程流程](../../standards/workflow.md)
 
 ## 交付方式
 
@@ -31,4 +31,4 @@
 
 实现完成后在 [Spec](spec.md) 增加验收记录，分别列出模拟测试、真实 RPC 只读验证、未验证项和限制。提交 PR 供用户评审，用户批准 PR 和验收结果后再合并。
 
-确认计划后开始任务 1。
+任务 1 至任务 8 已完成，验收结果见 [Spec](spec.md#验收记录)。

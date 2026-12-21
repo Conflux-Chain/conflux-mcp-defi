@@ -1,6 +1,6 @@
 # 003 · CFX、ERC-20 转账及转账结果核验设计
 
-草稿 · 待最终确认 · 2026-12-21 · [Spec](spec.md) · [技术架构](../../architecture.md)
+已确认并实现 · 2026-12-21 · [Spec](spec.md) · [技术架构](../../architecture.md)
 
 ## 1. MCP 工具
 
@@ -165,4 +165,4 @@ Service 不依赖 MCP 或 HTTP 类型。RPC 层不依赖 Service 和 MCP。ABI �
 4. 交易查询使用通用的 `get_transaction_status`，状态为 `not_found`、`pending`、`executed`、`failed`，并补充确认数、safe 和 finalized 信息。
 5. 钱包请求使用 `eth_sendTransaction`，省略 nonce、gas 和费用字段。
 
-确认后进入任务规划和实现阶段。
+已完成任务规划和实现，验收记录见 [Spec](spec.md#验收记录)。
