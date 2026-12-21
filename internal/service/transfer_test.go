@@ -142,6 +142,39 @@ func TestPrepareCFXTransferRejectsInsufficientBalance(t *testing.T) {
 	}
 }
 
+func TestPrepareCFXTransferAllReservesFeeAndDelegatesExactPreparation(t *testing.T) {
+	source := &fakeTransferRPC{balance: "0xf4240", gas: "0x5208", gasPrice: "0x2"}
+	service := NewTransferService(source)
+	from := common.HexToAddress("0x1111111111111111111111111111111111111111")
+	to := common.HexToAddress("0x2222222222222222222222222222222222222222")
+
+	preparation, err := service.PrepareCFXTransferAll(context.Background(), MainnetChainID, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preparation.Requested != "all" || preparation.Amount != "949600" {
+		t.Fatalf("unexpected all-transfer amounts: %+v", preparation)
+	}
+	if preparation.WalletRequest.Params[0].Value != "0xe7d60" {
+		t.Fatalf("unexpected wallet value: %+v", preparation.WalletRequest.Params[0])
+	}
+	if len(source.calls) != 8 {
+		t.Fatalf("all transfer must calculate and revalidate exact amount, calls=%v", source.calls)
+	}
+}
+
+func TestPrepareCFXTransferAllRejectsBalanceThatCannotCoverFee(t *testing.T) {
+	source := &fakeTransferRPC{balance: "0xc350", gas: "0x5208", gasPrice: "0x2"}
+	service := NewTransferService(source)
+	from := common.HexToAddress("0x1111111111111111111111111111111111111111")
+	to := common.HexToAddress("0x2222222222222222222222222222222222222222")
+
+	_, err := service.PrepareCFXTransferAll(context.Background(), MainnetChainID, from, to)
+	if err == nil || !strings.Contains(err.Error(), "insufficient CFX balance") {
+		t.Fatalf("got %v, want insufficient CFX balance", err)
+	}
+}
+
 func TestPrepareCFXTransferRejectsInvalidArgumentsBeforeRPC(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
