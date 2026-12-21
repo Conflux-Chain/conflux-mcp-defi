@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.25+、官方 MCP Go SDK、go-ethereum ABI/RPC、`math/big` 整数运算、Streamable HTTP。
 
-**Spec:** `docs/iterations/004-erc20-approvals/spec.md`  
+**Spec:** `docs/iterations/004-erc20-approvals/spec.md`
 **Design:** `docs/iterations/004-erc20-approvals/design.md`
 
 ## Global Constraints
@@ -52,7 +52,7 @@ func TestNativeBalanceRejectsInvalidQuantity(t *testing.T) {
 
 - [x] **Step 2: 运行测试确认当前实现尚未满足共享接口**
 
-Run: `go test ./internal/service -run 'TestEstimateFeeUsesIntegerSafetyMargin|TestNativeBalanceRejectsInvalidQuantity' -count=1`  
+Run: `go test ./internal/service -run 'TestEstimateFeeUsesIntegerSafetyMargin|TestNativeBalanceRejectsInvalidQuantity' -count=1`
 Expected: FAIL because the shared helper file and functions do not exist.
 
 - [x] **Step 3: 移动共享逻辑并保持转账行为不变**
@@ -79,7 +79,7 @@ func nativeBalance(
 
 - [x] **Step 4: 运行共享与既有转账测试**
 
-Run: `go test ./internal/service -run 'TestEstimateFee|TestNativeBalance|TestPrepareCFXTransfer|TestPrepareERC20Transfer' -count=1`  
+Run: `go test ./internal/service -run 'TestEstimateFee|TestNativeBalance|TestPrepareCFXTransfer|TestPrepareERC20Transfer' -count=1`
 Expected: PASS，转账测试输出与重构前一致。
 
 - [x] **Step 5: 提交共享辅助重构**
@@ -117,7 +117,7 @@ func TestApprovalRejectsZeroAddressesAndNegativeAmount(t *testing.T) {}
 
 - [x] **Step 2: 运行测试确认 Service 尚未实现**
 
-Run: `go test ./internal/service -run 'TestGetERC20Allowance|TestPrepareERC20Approval|TestApprovalRejects' -count=1`  
+Run: `go test ./internal/service -run 'TestGetERC20Allowance|TestPrepareERC20Approval|TestApprovalRejects' -count=1`
 Expected: FAIL because `ApprovalService` 和授权结果类型尚未定义。
 
 - [x] **Step 3: 扩展共享 ERC-20 ABI**
@@ -175,7 +175,7 @@ func (s *ApprovalService) PrepareERC20Approval(
 
 - [x] **Step 7: 运行 Service 测试并提交**
 
-Run: `go test ./internal/service -run 'Test(GetERC20Allowance|PrepareERC20Approval|Approval)' -count=1`  
+Run: `go test ./internal/service -run 'Test(GetERC20Allowance|PrepareERC20Approval|Approval)' -count=1`
 Expected: PASS，覆盖查询、目标额度、撤销、费用不足、非法地址和 zero-first 错误。
 
 ```bash
@@ -212,7 +212,7 @@ func TestPrepareERC20ApprovalRejectsInvalidAmount(t *testing.T) {}
 
 - [x] **Step 2: 运行 MCP 测试确认工具尚未注册**
 
-Run: `go test ./cmd/defi-mcp -run 'TestApprovalTools|TestGetERC20Allowance|TestPrepareERC20Approval' -count=1`  
+Run: `go test ./cmd/defi-mcp -run 'TestApprovalTools|TestGetERC20Allowance|TestPrepareERC20Approval' -count=1`
 Expected: FAIL because the new tools are not present in the handler.
 
 - [x] **Step 3: 实现工具 Schema 和调用转换**
@@ -248,7 +248,7 @@ type erc20ApprovalInput struct {
 
 - [x] **Step 6: 运行 MCP 测试并提交**
 
-Run: `go test ./cmd/defi-mcp ./internal/mcp -count=1`  
+Run: `go test ./cmd/defi-mcp ./internal/mcp -count=1`
 Expected: PASS，既有资产和转账工具测试不回归，新增授权工具均可发现和调用。
 
 ```bash
@@ -274,10 +274,10 @@ git commit -m "feat: expose ERC-20 approval tools"
 
 - [x] **Step 2: 运行模拟和集成测试**
 
-Run: `go test -race -count=1 ./...`  
+Run: `go test -race -count=1 ./...`
 Expected: PASS，覆盖所有默认测试和数据竞争检测。
 
-Run: `go test -tags=integration -count=1 -v ./...`  
+Run: `go test -tags=integration -count=1 -v ./...`
 Expected: 在配置两网 RPC 时完成只读核验，未配置时按现有集成测试约定跳过或返回明确配置提示。
 
 - [x] **Step 3: 更新用户文档和验收记录**
@@ -286,10 +286,10 @@ Expected: 在配置两网 RPC 时完成只读核验，未配置时按现有集�
 
 - [x] **Step 4: 运行完整质量门禁并提交文档**
 
-Run: `go test -race -count=1 ./...`  
-Run: `go vet -tags=integration ./...`  
-Run: `go build ./...`  
-Run: `go mod tidy -diff`  
+Run: `go test -race -count=1 ./...`
+Run: `go vet -tags=integration ./...`
+Run: `go build ./...`
+Run: `go mod tidy -diff`
 Expected: 全部通过，`go mod tidy -diff` 无输出。
 
 ```bash
@@ -315,8 +315,8 @@ git commit -m "docs: record iteration 004 approval verification"
 
 - [ ] **Step 2: 检查提交和工作区**
 
-Run: `git diff --check`  
-Run: `git status --short --branch`  
+Run: `git diff --check`
+Run: `git status --short --branch`
 Expected: 无空白错误，除功能分支外没有未预期文件。
 
 - [ ] **Step 3: 创建 PR**
@@ -326,4 +326,3 @@ PR 标题使用 `feat: add ERC-20 approval management`。合并时保留 GitHub 
 - [ ] **Step 4: 用户评审和验收**
 
 提供 PR 链接、CI 链接、模拟测试结果、真实只读核验结果和未验证项。用户批准 PR 和验收结果后才合并，合并后确认 `main` 的最终提交标题包含对应的 `(#PR)`。
-
