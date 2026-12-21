@@ -13,6 +13,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
 )
 
@@ -42,10 +43,22 @@ func TestWhitelistOverStreamableHTTP(t *testing.T) {
 	defer session.Close()
 
 	list, err := session.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 1 {
-		t.Fatalf("expected one tool: %v, %v", list, err)
+	if err != nil || len(list.Tools) != 2 {
+		t.Fatalf("expected two tools: %v, %v", list, err)
 	}
-	tool := list.Tools[0]
+	var tool *mcp.Tool
+	var overview *mcp.Tool
+	for _, candidate := range list.Tools {
+		switch candidate.Name {
+		case "list_whitelisted_tokens":
+			tool = candidate
+		case "get_asset_overview":
+			overview = candidate
+		}
+	}
+	if tool == nil || overview == nil {
+		t.Fatalf("missing asset tools: %+v", list.Tools)
+	}
 	if tool.Name != "list_whitelisted_tokens" || !strings.Contains(tool.Description, "chainId") {
 		t.Fatalf("unexpected tool: %+v", tool)
 	}
@@ -154,5 +167,49 @@ func TestWhitelistOverStreamableHTTP(t *testing.T) {
 	}
 	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "unknown_tool"}); err == nil {
 		t.Error("unknown tool must remain a protocol error")
+	}
+
+	overviewInput := schemaFromTool(t, overview.InputSchema)
+	if len(overviewInput.Properties) != 2 || !slices.Equal(overviewInput.Required, []string{"chainId", "address"}) {
+		t.Fatalf("bad asset overview input schema: %v", overview.InputSchema)
+	}
+	overviewOutput := schemaFromTool(t, overview.OutputSchema)
+	for _, field := range []string{"chainId", "address", "quoteCurrency", "assets", "totalQuote", "valuationStatus"} {
+		if !slices.Contains(overviewOutput.Required, field) {
+			t.Errorf("missing overview output field %q", field)
+		}
+	}
+}
+
+type testAssetSource struct{}
+
+func (testAssetSource) ListAccountTokens(context.Context, int, string) ([]scan.AccountToken, error) {
+	return []scan.AccountToken{{Type: "native", Amount: "1000000000000000000", Name: "Conflux Network Token", Symbol: "CFX", Decimals: 18}}, nil
+}
+
+func (testAssetSource) GetTokenInfos(context.Context, int, []string) ([]scan.TokenInfo, error) {
+	return nil, nil
+}
+
+func TestAssetOverviewOverStreamableHTTP(t *testing.T) {
+	server := httptest.NewServer(newHandler(service.NewAssetService(testAssetSource{})))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_asset_overview", Arguments: map[string]any{
+		"chainId": 1030, "address": "0x672158893ce87d812befd2209bc1b7818fe48b2a",
+	}})
+	if err != nil || res.IsError || len(res.Content) != 1 {
+		t.Fatalf("asset overview failed: %+v, %v", res, err)
+	}
+	block, ok := res.Content[0].(*mcp.TextContent)
+	if !ok || !strings.Contains(block.Text, `"quoteCurrency":"USDT"`) || !strings.Contains(block.Text, `"kind":"native"`) {
+		t.Fatalf("unexpected asset overview text: %q", block.Text)
 	}
 }

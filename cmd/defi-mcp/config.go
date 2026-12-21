@@ -3,31 +3,87 @@ package main
 import (
 	"errors"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
 
-func listenAddress() (string, error) {
-	const key = "DEFI_MCP_ADDR"
+type serverConfig struct {
+	ListenAddress  string
+	ScanMainnetURL string
+	ScanTestnetURL string
+}
+
+func loadConfig() (serverConfig, error) {
 	file, err := godotenv.Read(".env")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		// Parse errors can include file contents.
-		return "", errors.New("cannot read or parse .env")
+		return serverConfig{}, errors.New("cannot read or parse .env")
 	}
-	addr, ok := os.LookupEnv(key)
-	if !ok {
-		addr, ok = file[key]
-		if !ok {
-			addr = "127.0.0.1:8080"
-		}
+	addr, err := configValue(file, "DEFI_MCP_ADDR", "127.0.0.1:8080")
+	if err != nil {
+		return serverConfig{}, err
 	}
+	if err := validateListenAddress(addr); err != nil {
+		return serverConfig{}, err
+	}
+	mainnet, err := configValue(file, "DEFI_MCP_SCAN_MAINNET_URL", "https://evmapi.confluxscan.org")
+	if err != nil {
+		return serverConfig{}, err
+	}
+	if err := validateHTTPURL("DEFI_MCP_SCAN_MAINNET_URL", mainnet); err != nil {
+		return serverConfig{}, err
+	}
+	testnet, err := configValue(file, "DEFI_MCP_SCAN_TESTNET_URL", "https://evmapi-testnet.confluxscan.org")
+	if err != nil {
+		return serverConfig{}, err
+	}
+	if err := validateHTTPURL("DEFI_MCP_SCAN_TESTNET_URL", testnet); err != nil {
+		return serverConfig{}, err
+	}
+	return serverConfig{ListenAddress: addr, ScanMainnetURL: mainnet, ScanTestnetURL: testnet}, nil
+}
 
+func listenAddress() (string, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return "", err
+	}
+	return cfg.ListenAddress, nil
+}
+
+func configValue(file map[string]string, key, fallback string) (string, error) {
+	if value, ok := os.LookupEnv(key); ok {
+		if strings.TrimSpace(value) == "" {
+			return "", errors.New(key + " cannot be empty")
+		}
+		return value, nil
+	}
+	if value, ok := file[key]; ok {
+		if strings.TrimSpace(value) == "" {
+			return "", errors.New(key + " cannot be empty")
+		}
+		return value, nil
+	}
+	return fallback, nil
+}
+
+func validateListenAddress(addr string) error {
+	const key = "DEFI_MCP_ADDR"
 	_, port, err := net.SplitHostPort(addr)
 	n, portErr := strconv.ParseUint(port, 10, 16)
 	if err != nil || portErr != nil || n == 0 {
-		return "", errors.New(key + " must be a host:port with port 1-65535")
+		return errors.New(key + " must be a host:port with port 1-65535")
 	}
-	return addr, nil
+	return nil
+}
+
+func validateHTTPURL(key, value string) error {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
+		return errors.New(key + " must be an http(s) URL")
+	}
+	return nil
 }

@@ -12,8 +12,14 @@ func TestListenAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	const defaultAddr = "127.0.0.1:8080"
-	if strings.TrimSpace(string(example)) != "# DEFI_MCP_ADDR="+defaultAddr {
-		t.Fatalf("expected commented default, got %q", example)
+	for _, line := range []string{
+		"# DEFI_MCP_ADDR=" + defaultAddr,
+		"# DEFI_MCP_SCAN_MAINNET_URL=https://evmapi.confluxscan.org",
+		"# DEFI_MCP_SCAN_TESTNET_URL=https://evmapi-testnet.confluxscan.org",
+	} {
+		if !strings.Contains(string(example), line) {
+			t.Fatalf("example missing %q, got %q", line, example)
+		}
 	}
 
 	for _, tc := range []struct {
@@ -52,6 +58,49 @@ func TestListenAddress(t *testing.T) {
 			}
 			if err != nil || addr != tc.want {
 				t.Fatalf("got (%q, %v), want %q", addr, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestServiceConfig(t *testing.T) {
+	const (
+		defaultMainnet = "https://evmapi.confluxscan.org"
+		defaultTestnet = "https://evmapi-testnet.confluxscan.org"
+	)
+	for _, tc := range []struct {
+		name, file, mainnet, testnet, wantMainnet, wantTestnet, wantErr string
+	}{
+		{"defaults", "", "", "", defaultMainnet, defaultTestnet, ""},
+		{"file", "DEFI_MCP_SCAN_MAINNET_URL=https://main.example\nDEFI_MCP_SCAN_TESTNET_URL=https://test.example", "", "", "https://main.example", "https://test.example", ""},
+		{"environment override", "DEFI_MCP_SCAN_MAINNET_URL=https://file.example", "https://env.example", "", "https://env.example", defaultTestnet, ""},
+		{"invalid mainnet", "", "ftp://main.example", "", "", "", "DEFI_MCP_SCAN_MAINNET_URL"},
+		{"empty testnet", "DEFI_MCP_SCAN_TESTNET_URL=", "", "", "", "", "DEFI_MCP_SCAN_TESTNET_URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("DEFI_MCP_SCAN_MAINNET_URL", tc.mainnet)
+			t.Setenv("DEFI_MCP_SCAN_TESTNET_URL", tc.testnet)
+			if tc.mainnet == "" {
+				_ = os.Unsetenv("DEFI_MCP_SCAN_MAINNET_URL")
+			}
+			if tc.testnet == "" {
+				_ = os.Unsetenv("DEFI_MCP_SCAN_TESTNET_URL")
+			}
+			if tc.file != "" {
+				if err := os.WriteFile(".env", []byte(tc.file), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := loadConfig()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("got error %v, want mention %s", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || cfg.ScanMainnetURL != tc.wantMainnet || cfg.ScanTestnetURL != tc.wantTestnet {
+				t.Fatalf("got %+v, %v", cfg, err)
 			}
 		})
 	}

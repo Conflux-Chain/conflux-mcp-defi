@@ -3,7 +3,7 @@
 | 迭代 | 交付内容 |
 |---|---|
 | 001 | MCP 服务基础框架、Token 白名单查询 · [Spec](001-token-whitelist/spec.md) · [首批白名单](001-token-whitelist/whitelist.md) · [Design](001-token-whitelist/design.md) · [Plan](001-token-whitelist/plan.md) |
-| 002 | 钱包余额及美元估值 |
+| 002 | 钱包余额及 USDT 估值 · [Spec](002-wallet-balance/spec.md) · [Design](002-wallet-balance/design.md) · [Plan](002-wallet-balance/plan.md) |
 | 003 | CFX、ERC-20 转账及转账结果核验 |
 | 004 | ERC-20 授权管理 |
 | 005 | Swappi 询价、兑换及结果核验 |
