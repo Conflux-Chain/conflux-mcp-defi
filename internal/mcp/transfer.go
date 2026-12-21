@@ -47,7 +47,6 @@ func registerTransferTools(server *mcp.Server, transferService *service.Transfer
 	registerCFXTransferTool(server, transferService)
 	registerERC20TransferTool(server, transferService)
 	registerTransactionStatusTool(server, transferService)
-	server.AddReceivingMiddleware(transferErrors)
 }
 
 func registerCFXTransferTool(server *mcp.Server, transferService *service.TransferService) {
@@ -205,7 +204,9 @@ func transferErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		if err != nil || !ok {
 			return result, err
 		}
-		if call.Params.Name != prepareCFXTransferTool && call.Params.Name != prepareERC20TransferTool && call.Params.Name != transactionStatusTool {
+		switch call.Params.Name {
+		case prepareCFXTransferTool, prepareERC20TransferTool, transactionStatusTool, getERC20AllowanceTool, prepareERC20ApprovalTool:
+		default:
 			return result, err
 		}
 		if response, ok := result.(*mcp.CallToolResult); ok && response.IsError {
