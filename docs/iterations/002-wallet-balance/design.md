@@ -20,7 +20,7 @@
 ## 持仓查询
 
 1. 校验[网络](../../architecture.md#网络选择)和地址。只接受 `0x` 加 40 位十六进制字符，拒绝 Core Space 地址，不转换地址空间。校验失败时不请求上游。
-2. 调用 `GET /account/tokens`，传入 `account` 和 `tokenType=native,ERC20`。按 `skip`、`limit` 分页，每页最多 100 项。按资产标识去重，原生 CFX 单独识别。
+2. 调用 `GET /account/tokens`，传入 `account`、`skip` 和 `limit`，省略 `tokenType` 以兼容当前接口对 `native` 类型筛选的实际行为。按 `skip`、`limit` 分页，每页最多 100 项，在 Service 层保留 native 和 ERC20 并过滤 NFT。按资产标识去重，原生 CFX 单独识别。
 3. 优先复用持仓中的代币信息。需要补充元数据时才调用 `GET /token/tokeninfos`，每批最多 30 个合约，按合约地址关联结果。该接口不提供账户余额。
 4. 按 [Spec](spec.md#返回内容)筛选持仓并标记 `isWhitelisted`。Scan 提示部分代币可能缺失，返回索引来源、查询时间和覆盖提示，不推断统一的区块高度。
 
