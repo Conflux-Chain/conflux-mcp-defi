@@ -36,7 +36,7 @@ func estimateFee(
 	}
 	gas, err = parseQuantity(gasRaw, "gas estimate")
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, errCannotEstimateGas
 	}
 	var gasPriceRaw string
 	if err = source.Call(ctx, chainID, "eth_gasPrice", &gasPriceRaw); err != nil {

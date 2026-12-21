@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
@@ -137,7 +138,12 @@ func (s *ApprovalService) checkTokenContract(ctx context.Context, chainID int, t
 	if err := s.source.Call(ctx, chainID, "eth_getCode", &code, token.Hex(), "latest"); err != nil {
 		return errors.New("cannot read token contract")
 	}
-	if strings.TrimPrefix(code, "0x") == "" {
+	code = strings.TrimSpace(code)
+	bytecode, err := hexutil.Decode(code)
+	if err != nil {
+		return errors.New("cannot read token contract")
+	}
+	if len(bytecode) == 0 {
 		return errors.New("token contract does not exist")
 	}
 	return nil

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 )
 
 type fakeApprovalRPC struct {
@@ -22,10 +23,16 @@ type fakeApprovalRPC struct {
 	responses      map[string]json.RawMessage
 	estimateCalls  int
 	estimateErrors []error
+	estimateValues []string
+	args           map[string][][]any
 }
 
-func (f *fakeApprovalRPC) Call(_ context.Context, _ int, method string, result any, _ ...any) error {
+func (f *fakeApprovalRPC) Call(_ context.Context, _ int, method string, result any, args ...any) error {
 	f.calls = append(f.calls, method)
+	if f.args == nil {
+		f.args = make(map[string][][]any)
+	}
+	f.args[method] = append(f.args[method], args)
 	if f.methodErrors != nil {
 		if err := f.methodErrors[method]; err != nil {
 			return err
@@ -51,6 +58,9 @@ func (f *fakeApprovalRPC) Call(_ context.Context, _ int, method string, result a
 		value = f.allowance
 	case "eth_estimateGas":
 		value = f.gas
+		if index := f.estimateCalls - 1; index < len(f.estimateValues) && f.estimateValues[index] != "" {
+			value = f.estimateValues[index]
+		}
 	case "eth_gasPrice":
 		value = f.gasPrice
 	case "eth_getBalance":
@@ -85,6 +95,15 @@ func TestGetERC20AllowanceReadsAllowance(t *testing.T) {
 	if strings.Join(source.calls, ",") != "eth_getCode,eth_call" {
 		t.Fatalf("unexpected RPC call order: %v", source.calls)
 	}
+	call := source.args["eth_call"][0][0].(evmTransaction)
+	decoded, err := hexutil.Decode(call.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := erc20ABI.Methods["allowance"].Inputs.Unpack(decoded[4:])
+	if err != nil || len(values) != 2 || values[0].(common.Address) != owner || values[1].(common.Address) != spender {
+		t.Fatalf("allowance calldata does not contain owner/spender: %v, %v", values, err)
+	}
 }
 
 func TestPrepareERC20ApprovalBuildsApproveRequest(t *testing.T) {
@@ -105,6 +124,14 @@ func TestPrepareERC20ApprovalBuildsApproveRequest(t *testing.T) {
 	tx := got.WalletRequest.Params[0]
 	if tx.From != owner.Hex() || tx.To != token.Hex() || tx.Value != "" || !strings.HasPrefix(tx.Data, "0x095ea7b3") {
 		t.Fatalf("unexpected approval transaction: %+v", tx)
+	}
+	decoded, err := hexutil.Decode(tx.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := erc20ABI.Methods["approve"].Inputs.Unpack(decoded[4:])
+	if err != nil || len(values) != 2 || values[0].(common.Address) != spender || values[1].(*big.Int).Cmp(big.NewInt(1000)) != 0 {
+		t.Fatalf("approve calldata does not contain spender/amount: %v, %v", values, err)
 	}
 }
 
@@ -146,6 +173,32 @@ func TestPrepareERC20ApprovalReportsResetRequired(t *testing.T) {
 	}
 }
 
+func TestPrepareERC20ApprovalProbesZeroAfterMalformedTargetGas(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	source.estimateValues = []string{"0x", "0x5208"}
+	_, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
+	if err == nil || err.Error() != "allowance must be reset to zero before setting a new non-zero amount" {
+		t.Fatalf("got %v, want reset-required error", err)
+	}
+	if len(source.args["eth_estimateGas"]) != 2 {
+		t.Fatalf("expected target and zero gas estimates, got %d", len(source.args["eth_estimateGas"]))
+	}
+	first := source.args["eth_estimateGas"][0][0].(evmTransaction)
+	second := source.args["eth_estimateGas"][1][0].(evmTransaction)
+	if first.Data == second.Data || !strings.HasSuffix(second.Data, strings.Repeat("0", 64)) {
+		t.Fatalf("zero probe did not use approve(0): first=%s second=%s", first.Data, second.Data)
+	}
+}
+
+func TestApprovalRejectsMalformedTokenCode(t *testing.T) {
+	source, owner, token, spender := approvalFixture()
+	source.code = "not-bytecode"
+	_, err := NewApprovalService(source).GetERC20Allowance(context.Background(), MainnetChainID, owner, token, spender)
+	if err == nil || !strings.Contains(err.Error(), "cannot read token contract") {
+		t.Fatalf("got %v, want sanitized malformed code error", err)
+	}
+}
+
 func TestApprovalRejectsZeroAddressesAndNegativeAmount(t *testing.T) {
 	source, owner, token, spender := approvalFixture()
 	service := NewApprovalService(source)
@@ -179,7 +232,11 @@ func TestERC20ApprovalEncodingUsesStandardSelector(t *testing.T) {
 	if !strings.HasPrefix(data, "0x095ea7b3") {
 		t.Fatalf("unexpected approve selector: %s", data)
 	}
-	if _, err := encodeERC20Allowance(common.Address{}, spender); err != nil {
+	allowance, err := encodeERC20Allowance(common.Address{}, spender)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasPrefix(allowance, "0xdd62ed3e") {
+		t.Fatalf("unexpected allowance selector: %s", allowance)
 	}
 }
