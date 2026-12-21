@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
@@ -30,12 +32,13 @@ const (
 )
 
 type approvalIntegrationNetwork struct {
-	name    string
-	chainID int
-	url     string
-	owner   string
-	token   string
-	spender string
+	name        string
+	chainID     int
+	url         string
+	urlExplicit bool
+	owner       string
+	token       string
+	spender     string
 }
 
 type recordingApprovalCaller struct {
@@ -70,14 +73,24 @@ func TestERC20ApprovalReadOnlyIntegration(t *testing.T) {
 			defer cancel()
 			client, err := rpc.DialContext(ctx, network.url)
 			if err != nil {
-				t.Skipf("RPC unavailable at %s: %v", network.url, err)
+				if network.urlExplicit {
+					t.Fatalf("configured RPC unavailable at %s: %v", network.url, err)
+				}
+				t.Skipf("default RPC unavailable at %s: %v", network.url, err)
 			}
 			defer client.Close()
+			var actualChainID hexutil.Uint64
+			if err := client.CallContext(ctx, &actualChainID, "eth_chainId"); err != nil {
+				t.Fatalf("RPC chainId preflight failed: %v", err)
+			}
+			if int(actualChainID) != network.chainID {
+				t.Fatalf("RPC endpoint returned chainId %d, want %d", actualChainID, network.chainID)
+			}
 
 			caller := &recordingApprovalCaller{client: client}
-			owner := common.HexToAddress(network.owner)
-			token := common.HexToAddress(network.token)
-			spender := common.HexToAddress(network.spender)
+			owner := parseIntegrationAddress(t, "owner", network.owner)
+			token := parseIntegrationAddress(t, "token", network.token)
+			spender := parseIntegrationAddress(t, "spender", network.spender)
 			approval := service.NewApprovalService(caller)
 
 			allowance, err := approval.GetERC20Allowance(ctx, network.chainID, owner, token, spender)
@@ -95,26 +108,26 @@ func TestERC20ApprovalReadOnlyIntegration(t *testing.T) {
 			if prepared.TargetAllowance != "0" || prepared.WalletRequest.Method != "eth_sendTransaction" {
 				t.Fatalf("invalid zero-amount preparation: %+v", prepared)
 			}
-			if !strings.HasPrefix(prepared.WalletRequest.Params[0].Data, "0x095ea7b3") {
-				t.Fatalf("approval request does not use approve ABI: %+v", prepared.WalletRequest)
-			}
+			assertZeroApproveCalldata(t, prepared.WalletRequest.Params[0].Data, spender)
 			t.Logf("chainId=%d allowance=%s gas=%s gasPrice=%s reservedFee=%s rpcCalls=%s", network.chainID, allowance.Allowance, prepared.FeeEstimate.Gas, prepared.FeeEstimate.GasPrice, prepared.FeeEstimate.ReservedFee, strings.Join(caller.calls, ","))
 		})
 	}
 }
 
 func approvalIntegrationNetworks() []approvalIntegrationNetwork {
+	mainnetURL, mainnetURLExplicit := envOrDefaultWithPresence("DEFI_MCP_RPC_MAINNET_URL", mainnetRPCURL)
+	testnetURL, testnetURLExplicit := envOrDefaultWithPresence("DEFI_MCP_RPC_TESTNET_URL", testnetRPCURL)
 	return []approvalIntegrationNetwork{
 		{
 			name: "mainnet", chainID: service.MainnetChainID,
-			url:     envOrDefault("DEFI_MCP_RPC_MAINNET_URL", mainnetRPCURL),
+			url: mainnetURL, urlExplicit: mainnetURLExplicit,
 			owner:   envOrDefault("DEFI_MCP_APPROVAL_MAINNET_OWNER", mainnetApprovalOwner),
 			token:   envOrDefault("DEFI_MCP_APPROVAL_MAINNET_TOKEN", mainnetApprovalToken),
 			spender: envOrDefault("DEFI_MCP_APPROVAL_MAINNET_SPENDER", approvalSpender),
 		},
 		{
 			name: "testnet", chainID: service.TestnetChainID,
-			url:     envOrDefault("DEFI_MCP_RPC_TESTNET_URL", testnetRPCURL),
+			url: testnetURL, urlExplicit: testnetURLExplicit,
 			owner:   envOrDefault("DEFI_MCP_APPROVAL_TESTNET_OWNER", testnetApprovalOwner),
 			token:   envOrDefault("DEFI_MCP_APPROVAL_TESTNET_TOKEN", testnetApprovalToken),
 			spender: envOrDefault("DEFI_MCP_APPROVAL_TESTNET_SPENDER", approvalSpender),
@@ -122,9 +135,45 @@ func approvalIntegrationNetworks() []approvalIntegrationNetwork {
 	}
 }
 
-func envOrDefault(key, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-		return value
+const approvalABI = `[{"type":"function","name":"approve","inputs":[{"name":"spender","type":"address"},{"name":"amount","type":"uint256"}],"outputs":[{"name":"","type":"bool"}]}]`
+
+func parseIntegrationAddress(t *testing.T, field, value string) common.Address {
+	t.Helper()
+	if !strings.HasPrefix(value, "0x") || len(value) != 42 || !common.IsHexAddress(value) {
+		t.Fatalf("invalid %s override %q: require 0x-prefixed 20-byte EVM address", field, value)
 	}
-	return fallback
+	return common.HexToAddress(value)
+}
+
+func assertZeroApproveCalldata(t *testing.T, data string, spender common.Address) {
+	t.Helper()
+	contract, err := abi.JSON(strings.NewReader(approvalABI))
+	if err != nil {
+		t.Fatalf("parse approve ABI: %v", err)
+	}
+	raw, err := hexutil.Decode(data)
+	if err != nil || len(raw) < 4 || string(raw[:4]) != string(contract.Methods["approve"].ID) {
+		t.Fatalf("approval request does not use approve ABI: %s", data)
+	}
+	values, err := contract.Methods["approve"].Inputs.Unpack(raw[4:])
+	if err != nil || len(values) != 2 {
+		t.Fatalf("cannot decode approve calldata: %v", err)
+	}
+	decodedSpender, ok := values[0].(common.Address)
+	decodedAmount, amountOK := values[1].(*big.Int)
+	if !ok || !amountOK || decodedSpender != spender || decodedAmount.Sign() != 0 {
+		t.Fatalf("approve calldata has spender=%v amount=%v, want spender=%v amount=0", decodedSpender, decodedAmount, spender)
+	}
+}
+
+func envOrDefault(key, fallback string) string {
+	value, _ := envOrDefaultWithPresence(key, fallback)
+	return value
+}
+
+func envOrDefaultWithPresence(key, fallback string) (string, bool) {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value, true
+	}
+	return fallback, false
 }

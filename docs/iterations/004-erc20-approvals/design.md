@@ -1,6 +1,6 @@
 # 004 · ERC-20 授权管理设计
 
-草稿 · [Spec](spec.md) · [技术架构](../../architecture.md) · [MCP 工具规范](../../standards/mcp-tool-spec.md)
+已完成核验 · [Spec](spec.md) · [技术架构](../../architecture.md) · [MCP 工具规范](../../standards/mcp-tool-spec.md)
 
 ## 1. MCP 工具
 
@@ -135,7 +135,7 @@ Token 可通过合约地址指定，查询和准备不依赖白名单状态，�
 - 使用 `amount: "0"` 验证撤销交易的 ABI 数据。
 - 不签名、不广播、不发送授权交易，不以准备成功推断授权已生效。
 
-集成测试位于 `internal/service/approval_integration_test.go`，使用 `integration` build tag，默认测试不会执行。RPC 地址复用 `DEFI_MCP_RPC_MAINNET_URL` 和 `DEFI_MCP_RPC_TESTNET_URL`，未设置时使用两网官方 RPC。owner、Token 和 spender 可分别通过 `DEFI_MCP_APPROVAL_<NETWORK>_{OWNER,TOKEN,SPENDER}` 覆盖。默认 owner 使用 WCFX 合约地址，确保只读 gas 估算具备 CFX 余额。测试只允许 `eth_getCode`、`eth_call`、`eth_estimateGas`、`eth_gasPrice` 和 `eth_getBalance`。
+集成测试位于 `internal/service/approval_integration_test.go`，使用 `integration` build tag，默认测试不会执行。RPC 地址复用 `DEFI_MCP_RPC_MAINNET_URL` 和 `DEFI_MCP_RPC_TESTNET_URL`，未设置时使用两网官方 RPC。测试先直接调用 `eth_chainId` 核对 endpoint 与预期网络，显式配置的 endpoint 不可用或网络不匹配时失败，默认 endpoint 不可用时按现有集成测试约定跳过。owner、Token 和 spender 可分别通过 `DEFI_MCP_APPROVAL_<NETWORK>_{OWNER,TOKEN,SPENDER}` 覆盖，覆盖值必须是 `0x` 前缀的 20 字节 EVM 地址。默认 owner 使用 WCFX 合约地址，确保只读 gas 估算具备 CFX 余额。服务调用由 recording caller 限制为 `eth_getCode`、`eth_call`、`eth_estimateGas`、`eth_gasPrice` 和 `eth_getBalance`，endpoint 的 `eth_chainId` 预检不经过该 caller。
 
 ### Task 4 核验记录
 
