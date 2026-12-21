@@ -16,6 +16,8 @@ func TestListenAddress(t *testing.T) {
 		"# DEFI_MCP_ADDR=" + defaultAddr,
 		"# DEFI_MCP_SCAN_MAINNET_URL=https://evmapi.confluxscan.org",
 		"# DEFI_MCP_SCAN_TESTNET_URL=https://evmapi-testnet.confluxscan.org",
+		"# DEFI_MCP_RPC_MAINNET_URL=https://evm.confluxrpc.com",
+		"# DEFI_MCP_RPC_TESTNET_URL=https://evmtestnet.confluxrpc.com",
 	} {
 		if !strings.Contains(string(example), line) {
 			t.Fatalf("example missing %q, got %q", line, example)
@@ -65,29 +67,40 @@ func TestListenAddress(t *testing.T) {
 
 func TestServiceConfig(t *testing.T) {
 	const (
-		defaultMainnet = "https://evmapi.confluxscan.org"
-		defaultTestnet = "https://evmapi-testnet.confluxscan.org"
+		defaultMainnet    = "https://evmapi.confluxscan.org"
+		defaultTestnet    = "https://evmapi-testnet.confluxscan.org"
+		defaultRPCMainnet = "https://evm.confluxrpc.com"
+		defaultRPCTestnet = "https://evmtestnet.confluxrpc.com"
 	)
 	for _, tc := range []struct {
-		name, file, mainnet, testnet, wantMainnet, wantTestnet, wantErr string
+		name, file, mainnet, testnet, rpcMainnet, rpcTestnet, wantMainnet, wantTestnet, wantRPCMainnet, wantRPCTestnet, wantErr string
 	}{
-		{"defaults", "", "", "", defaultMainnet, defaultTestnet, ""},
-		{"file", "DEFI_MCP_SCAN_MAINNET_URL=https://main.example\nDEFI_MCP_SCAN_TESTNET_URL=https://test.example", "", "", "https://main.example", "https://test.example", ""},
-		{"environment override", "DEFI_MCP_SCAN_MAINNET_URL=https://file.example", "https://env.example", "", "https://env.example", defaultTestnet, ""},
-		{"invalid mainnet", "", "ftp://main.example", "", "", "", "DEFI_MCP_SCAN_MAINNET_URL"},
-		{"mainnet query", "", "https://main.example/api?token=x", "", "", "", "DEFI_MCP_SCAN_MAINNET_URL"},
-		{"testnet fragment", "", "", "https://test.example/api#fragment", "", "", "DEFI_MCP_SCAN_TESTNET_URL"},
-		{"empty testnet", "DEFI_MCP_SCAN_TESTNET_URL=", "", "", "", "", "DEFI_MCP_SCAN_TESTNET_URL"},
+		{"defaults", "", "", "", "", "", defaultMainnet, defaultTestnet, defaultRPCMainnet, defaultRPCTestnet, ""},
+		{"file", "DEFI_MCP_SCAN_MAINNET_URL=https://main.example\nDEFI_MCP_SCAN_TESTNET_URL=https://test.example\nDEFI_MCP_RPC_MAINNET_URL=https://rpc-main.example\nDEFI_MCP_RPC_TESTNET_URL=https://rpc-test.example", "", "", "", "", "https://main.example", "https://test.example", "https://rpc-main.example", "https://rpc-test.example", ""},
+		{"environment override", "DEFI_MCP_SCAN_MAINNET_URL=https://file.example\nDEFI_MCP_RPC_MAINNET_URL=https://rpc-file.example", "https://env.example", "", "https://rpc-env.example", "", "https://env.example", defaultTestnet, "https://rpc-env.example", defaultRPCTestnet, ""},
+		{"invalid mainnet", "", "ftp://main.example", "", "", "", "", "", "", "", "DEFI_MCP_SCAN_MAINNET_URL"},
+		{"mainnet query", "", "https://main.example/api?token=x", "", "", "", "", "", "", "", "DEFI_MCP_SCAN_MAINNET_URL"},
+		{"testnet fragment", "", "", "https://test.example/api#fragment", "", "", "", "", "", "", "DEFI_MCP_SCAN_TESTNET_URL"},
+		{"invalid RPC", "", "", "", "ftp://rpc.example", "", "", "", "", "", "DEFI_MCP_RPC_MAINNET_URL"},
+		{"empty testnet", "DEFI_MCP_SCAN_TESTNET_URL=\nDEFI_MCP_RPC_TESTNET_URL=", "", "", "", "", "", "", "", "", "DEFI_MCP_SCAN_TESTNET_URL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			t.Setenv("DEFI_MCP_SCAN_MAINNET_URL", tc.mainnet)
 			t.Setenv("DEFI_MCP_SCAN_TESTNET_URL", tc.testnet)
+			t.Setenv("DEFI_MCP_RPC_MAINNET_URL", tc.rpcMainnet)
+			t.Setenv("DEFI_MCP_RPC_TESTNET_URL", tc.rpcTestnet)
 			if tc.mainnet == "" {
 				_ = os.Unsetenv("DEFI_MCP_SCAN_MAINNET_URL")
 			}
 			if tc.testnet == "" {
 				_ = os.Unsetenv("DEFI_MCP_SCAN_TESTNET_URL")
+			}
+			if tc.rpcMainnet == "" {
+				_ = os.Unsetenv("DEFI_MCP_RPC_MAINNET_URL")
+			}
+			if tc.rpcTestnet == "" {
+				_ = os.Unsetenv("DEFI_MCP_RPC_TESTNET_URL")
 			}
 			if tc.file != "" {
 				if err := os.WriteFile(".env", []byte(tc.file), 0600); err != nil {
@@ -101,7 +114,7 @@ func TestServiceConfig(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || cfg.ScanMainnetURL != tc.wantMainnet || cfg.ScanTestnetURL != tc.wantTestnet {
+			if err != nil || cfg.ScanMainnetURL != tc.wantMainnet || cfg.ScanTestnetURL != tc.wantTestnet || cfg.RPCMainnetURL != tc.wantRPCMainnet || cfg.RPCTestnetURL != tc.wantRPCTestnet {
 				t.Fatalf("got %+v, %v", cfg, err)
 			}
 		})

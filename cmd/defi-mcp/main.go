@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/mcp"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
@@ -30,19 +31,37 @@ func main() {
 	}
 	log.Printf("listening on %s", listener.Addr())
 	assetService := service.NewAssetService(scan.NewClient(config.ScanMainnetURL, config.ScanTestnetURL, nil))
-	if err := serve(ctx, listener, newHandler(assetService)); err != nil {
+	rpcClient, err := infrarpc.NewClient(config.RPCMainnetURL, config.RPCTestnetURL, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer rpcClient.Close()
+	transferService := service.NewTransferService(rpcClient)
+	if err := serve(ctx, listener, newHandlerWithTransfer(assetService, transferService)); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func newHandler(assetServices ...*service.AssetService) http.Handler {
+	var assetService *service.AssetService
+	if len(assetServices) > 0 {
+		assetService = assetServices[0]
+	}
+	return handlerForServices(assetService, nil)
+}
+
+func newHandlerWithTransfer(assetService *service.AssetService, transferService *service.TransferService) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandler(assetServices...), 1<<20))
+	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandlerWithTransfer(assetService, transferService), 1<<20))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "OK")
 	})
 	return mux
+}
+
+func handlerForServices(assetService *service.AssetService, transferService *service.TransferService) http.Handler {
+	return newHandlerWithTransfer(assetService, transferService)
 }
 
 func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {

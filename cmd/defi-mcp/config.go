@@ -15,6 +15,8 @@ type serverConfig struct {
 	ListenAddress  string
 	ScanMainnetURL string
 	ScanTestnetURL string
+	RPCMainnetURL  string
+	RPCTestnetURL  string
 }
 
 func loadConfig() (serverConfig, error) {
@@ -43,7 +45,27 @@ func loadConfig() (serverConfig, error) {
 	if err := validateHTTPURL("DEFI_MCP_SCAN_TESTNET_URL", testnet); err != nil {
 		return serverConfig{}, err
 	}
-	return serverConfig{ListenAddress: addr, ScanMainnetURL: mainnet, ScanTestnetURL: testnet}, nil
+	rpcMainnet, err := configValue(file, "DEFI_MCP_RPC_MAINNET_URL", "https://evm.confluxrpc.com")
+	if err != nil {
+		return serverConfig{}, err
+	}
+	if err := validateHTTPURL("DEFI_MCP_RPC_MAINNET_URL", rpcMainnet); err != nil {
+		return serverConfig{}, err
+	}
+	rpcTestnet, err := configValue(file, "DEFI_MCP_RPC_TESTNET_URL", "https://evmtestnet.confluxrpc.com")
+	if err != nil {
+		return serverConfig{}, err
+	}
+	if err := validateHTTPURL("DEFI_MCP_RPC_TESTNET_URL", rpcTestnet); err != nil {
+		return serverConfig{}, err
+	}
+	return serverConfig{
+		ListenAddress:  addr,
+		ScanMainnetURL: mainnet,
+		ScanTestnetURL: testnet,
+		RPCMainnetURL:  rpcMainnet,
+		RPCTestnetURL:  rpcTestnet,
+	}, nil
 }
 
 func listenAddress() (string, error) {
