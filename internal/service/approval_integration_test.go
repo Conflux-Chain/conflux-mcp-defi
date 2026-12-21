@@ -22,10 +22,9 @@ const (
 	mainnetRPCURL = "https://evm.confluxrpc.com"
 	testnetRPCURL = "https://evmtestnet.confluxrpc.com"
 
-	// The wrapped CFX contracts hold CFX on both networks, so they are suitable
-	// read-only senders for eth_estimateGas without using a wallet account.
-	mainnetApprovalOwner = "0x14b2d3bc65e74dae1030eafd8ac30c533c976a9b"
-	testnetApprovalOwner = "0x2ed3dddae5b2f321af0806181fbfa6d049be47d8"
+	// This public EOA has no contract code and enough CFX for read-only
+	// estimation on both networks. It is never used to sign or broadcast.
+	approvalOwner        = "0x69a44e15f5718853e757866d000a98141d49da0d"
 	mainnetApprovalToken = "0xfe97e85d13abd9c1c33384e796f10b73905637ce"
 	testnetApprovalToken = "0x7d682e65efc5c13bf4e394b8f376c48e6bae0355"
 	approvalSpender      = "0x0000000000000000000000000000000000000001"
@@ -121,14 +120,14 @@ func approvalIntegrationNetworks() []approvalIntegrationNetwork {
 		{
 			name: "mainnet", chainID: service.MainnetChainID,
 			url: mainnetURL, urlExplicit: mainnetURLExplicit,
-			owner:   envOrDefault("DEFI_MCP_APPROVAL_MAINNET_OWNER", mainnetApprovalOwner),
+			owner:   envOrDefault("DEFI_MCP_APPROVAL_MAINNET_OWNER", approvalOwner),
 			token:   envOrDefault("DEFI_MCP_APPROVAL_MAINNET_TOKEN", mainnetApprovalToken),
 			spender: envOrDefault("DEFI_MCP_APPROVAL_MAINNET_SPENDER", approvalSpender),
 		},
 		{
 			name: "testnet", chainID: service.TestnetChainID,
 			url: testnetURL, urlExplicit: testnetURLExplicit,
-			owner:   envOrDefault("DEFI_MCP_APPROVAL_TESTNET_OWNER", testnetApprovalOwner),
+			owner:   envOrDefault("DEFI_MCP_APPROVAL_TESTNET_OWNER", approvalOwner),
 			token:   envOrDefault("DEFI_MCP_APPROVAL_TESTNET_TOKEN", testnetApprovalToken),
 			spender: envOrDefault("DEFI_MCP_APPROVAL_TESTNET_SPENDER", approvalSpender),
 		},
