@@ -12,29 +12,32 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/mcp"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
 )
 
 func main() {
-	addr, err := listenAddress()
+	config, err := loadConfig()
 	if err != nil {
 		log.Fatal(err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	listener, err := net.Listen("tcp", addr)
+	listener, err := net.Listen("tcp", config.ListenAddress)
 	if err != nil {
 		log.Fatalf("cannot listen on DEFI_MCP_ADDR: %v", err)
 	}
 	log.Printf("listening on %s", listener.Addr())
-	if err := serve(ctx, listener, newHandler()); err != nil {
+	assetService := service.NewAssetService(scan.NewClient(config.ScanMainnetURL, config.ScanTestnetURL, nil))
+	if err := serve(ctx, listener, newHandler(assetService)); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func newHandler() http.Handler {
+func newHandler(assetServices ...*service.AssetService) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandler(), 1<<20))
+	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandler(assetServices...), 1<<20))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "OK")

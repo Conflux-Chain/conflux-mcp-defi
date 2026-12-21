@@ -20,18 +20,28 @@ type whitelistOutput struct {
 	Tokens  []service.Token `json:"tokens"`
 }
 
-func registerTokenWhitelistTools(server *mcp.Server) {
+func registerTokenWhitelistTools(server *mcp.Server, assetService *service.AssetService) {
 	schema, err := jsonschema.For[whitelistInput](nil)
 	if err != nil {
 		panic(err)
 	}
 	schema.Properties["chainId"].Enum = []any{service.MainnetChainID, service.TestnetChainID}
+	handler := listWhitelistedTokens
+	if assetService != nil {
+		handler = func(_ context.Context, _ *mcp.CallToolRequest, in whitelistInput) (*mcp.CallToolResult, whitelistOutput, error) {
+			tokens, err := assetService.ListWhitelistedTokens(in.ChainID)
+			if err != nil {
+				return nil, whitelistOutput{}, err
+			}
+			return nil, whitelistOutput{ChainID: in.ChainID, Tokens: tokens}, nil
+		}
+	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        whitelistTool,
 		Description: "List all ERC-20 tokens on the DeFi MCP whitelist for Conflux eSpace. Pass chainId 1030 (mainnet) or 71 (testnet). Filter locally by name, symbol or address. Symbols may repeat. Identify tokens by chainId and address.",
 		InputSchema: schema,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, listWhitelistedTokens)
+	}, handler)
 	server.AddReceivingMiddleware(whitelistErrors)
 }
 

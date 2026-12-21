@@ -4,7 +4,7 @@
 
 - **网络**　Conflux eSpace 主网、测试网
 - **安全**　仅构造未签名交易，不接收私钥或助记词，不签名、不广播交易。
-- **当前功能**　按网络查询 [ERC-20 白名单](docs/iterations/001-token-whitelist/whitelist.md)
+- **当前功能**　按网络查询 [ERC-20 白名单](docs/iterations/001-token-whitelist/whitelist.md)，查询 ConfluxScan 索引的 CFX 和 ERC-20 持仓及 USDT 估值
 
 ## 本地运行
 
@@ -12,6 +12,7 @@
 
 - MCP 客户端选择 Streamable HTTP，连接 `http://127.0.0.1:8080/mcp`。
 - 调用 `list_whitelisted_tokens`，传入 `{"chainId":1030}` 查询主网或 `{"chainId":71}` 查询测试网。按网络和合约地址区分同名代币。
+- 调用 `get_asset_overview`，传入 `{"chainId":1030,"address":"0x..."}` 或测试网 `chainId:71` 查询一个地址的 CFX 和 ERC-20 持仓。结果使用 USDT 作为报价单位，白名单外代币标记为 `isWhitelisted:false`。持仓来自 ConfluxScan 索引，可能存在延迟或遗漏。
 - `GET /health` 返回 `200 OK`，响应正文为 `OK`。
 
 监听地址可通过 `DEFI_MCP_ADDR` 或工作目录下的 `.env` 设置，环境变量优先。默认值见 [.env.example](.env.example)。服务默认仅监听本机，公开部署前请配置 HTTPS 和访问控制。
