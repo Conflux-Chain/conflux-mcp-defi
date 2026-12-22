@@ -368,6 +368,45 @@ func TestQuoteSwapImpactBelowOneUnit(t *testing.T) {
 	}
 }
 
+func TestQuoteSwapPairBalanceLimit(t *testing.T) {
+	a, mid, b := common.HexToAddress("0x01"), common.HexToAddress("0x02"), common.HexToAddress("0x03")
+	// The second pair can accept exactly 100 more units. The Router's amount
+	// formulas still return positive values for 101, but Pair._update reverts.
+	nearLimit := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 112), big.NewInt(101))
+	snapshot := swappi.Snapshot{
+		Candidates: []common.Address{mid},
+		Pairs: []swappi.Pair{
+			{Token0: a, Token1: mid, Reserve0: big.NewInt(10000), Reserve1: big.NewInt(10000)},
+			{Token0: mid, Token1: b, Reserve0: nearLimit, Reserve1: nearLimit},
+			{Token0: a, Token1: b, Reserve0: big.NewInt(10000), Reserve1: big.NewInt(5000)},
+		},
+	}
+	for _, tc := range []struct {
+		exactIn     bool
+		fixed, want int64
+		fits        bool
+	}{
+		{true, 102, 99, true}, {true, 103, 50, false},
+		{false, 99, 102, true}, {false, 100, 205, false},
+	} {
+		path := []common.Address{a, b}
+		if tc.fits {
+			path = []common.Address{a, mid, b}
+		}
+		got, err := bestSwapRoute(snapshot, a, b, big.NewInt(tc.fixed), tc.exactIn)
+		if err != nil || !slices.Equal(got.path, path) || got.quoted(tc.exactIn).Int64() != tc.want {
+			t.Errorf("case=%+v path=%v amounts=%v err=%v", tc, got.path, got.amounts, err)
+		}
+		if !tc.fits {
+			only := snapshot
+			only.Pairs = only.Pairs[:2]
+			if _, err := bestSwapRoute(only, a, b, big.NewInt(tc.fixed), tc.exactIn); err == nil || !strings.Contains(err.Error(), "insufficient liquidity") {
+				t.Errorf("only an overflowing route exists for %+v, err=%v", tc, err)
+			}
+		}
+	}
+}
+
 func TestQuoteSwapInvalidBeforeRPC(t *testing.T) {
 	r := newQuoteRPC(t, 71)
 	s := r.service(t)

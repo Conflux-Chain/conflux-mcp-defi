@@ -25,6 +25,12 @@ func positiveUint(n *big.Int, bits int) bool {
 	return n != nil && n.Sign() > 0 && n.BitLen() <= bits
 }
 
+// SwappiPair._update stores balances as uint112. A valid Router calculation
+// can still revert when the pair receives the input for this hop.
+func fitsPairBalance(reserveIn, in *big.Int) bool {
+	return new(big.Int).Add(reserveIn, in).BitLen() <= 112
+}
+
 // AmountOut applies the Router's 25 bps fee and rounds down for one hop.
 func AmountOut(in, reserveIn, reserveOut *big.Int) (*big.Int, error) {
 	if !positiveUint(in, 256) || !positiveUint(reserveIn, 112) || !positiveUint(reserveOut, 112) {
@@ -35,7 +41,7 @@ func AmountOut(in, reserveIn, reserveOut *big.Int) (*big.Int, error) {
 	denominator := new(big.Int).Mul(reserveIn, big.NewInt(feeBase))
 	denominator.Add(denominator, adjusted)
 	// The Router uses checked uint256 arithmetic even before division.
-	if numerator.BitLen() > 256 || denominator.BitLen() > 256 || numerator.Cmp(denominator) < 0 {
+	if numerator.BitLen() > 256 || denominator.BitLen() > 256 || numerator.Cmp(denominator) < 0 || !fitsPairBalance(reserveIn, in) {
 		return nil, errLiquidity
 	}
 	return numerator.Quo(numerator, denominator), nil
@@ -52,7 +58,11 @@ func AmountIn(out, reserveIn, reserveOut *big.Int) (*big.Int, error) {
 	denominator := new(big.Int).Sub(reserveOut, out)
 	denominator.Mul(denominator, big.NewInt(feeMultiplier))
 	in := numerator.Quo(numerator, denominator)
-	return in.Add(in, big.NewInt(1)), nil
+	in.Add(in, big.NewInt(1))
+	if !fitsPairBalance(reserveIn, in) {
+		return nil, errLiquidity
+	}
+	return in, nil
 }
 
 // VerifyQuote checks all hop amounts at the exact canonical block of the snapshot.
