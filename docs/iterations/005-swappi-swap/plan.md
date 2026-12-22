@@ -61,10 +61,10 @@ func TestGetTransactionStatusFailedFee(t *testing.T) {
 
 ### 2. Swappi 只读查询
 
-- [ ] 在新包 `internal/infra/swappi/` 新增 `client_test.go`、`pairs_test.go`。用记录请求的 `infrarpc.Caller` 检查固定区块哈希、地址排序、缓存隔离与聚合次数。运行 `go test -race ./internal/infra/swappi -count=1`。
-- [ ] 新增 `client.go`、`multicall.go`，按[部署配置](design.md#报价与选路)逐链校验。固定 Router、Factory 和 Multicall3，限制聚合目标与 ABI。网络不匹配只停用对应网络的兑换。
-- [ ] 新增 `pairs.go`。实现启动预热、定时刷新、并发安全的地址缓存和按需补查。快照只含本区块的储备。验证零地址、空池、调用失败、返回截断、重组、刷新失败后保留已核实地址和取消刷新。
-- [ ] 复跑测试。确认补查最多增加一次聚合请求，聚合失败不拆成逐池 RPC。提交 `feat: 聚合读取 Swappi 交易池和储备`。
+- [x] 在新包 `internal/infra/swappi/` 新增 `client_test.go`、`pairs_test.go`。用记录请求的 `infrarpc.Caller` 检查固定区块哈希、地址排序、缓存隔离与聚合次数。运行 `go test -race ./internal/infra/swappi -count=1`。
+- [x] 新增 `client.go`、`multicall.go`，按[部署配置](design.md#报价与选路)逐链校验。固定 Router、Factory 和 Multicall3，限制聚合目标与 ABI。网络不匹配只停用对应网络的兑换。
+- [x] 新增 `pairs.go`。实现启动预热、定时刷新、并发安全的地址缓存和按需补查。快照只含本区块的储备。验证零地址、空池、调用失败、返回截断、重组、刷新失败后保留已核实地址和取消刷新。
+- [x] 复跑测试。确认补查最多增加一次聚合请求，聚合失败不拆成逐池 RPC。提交 `feat: 聚合读取 Swappi 交易池和储备`。
 
 <details><summary>读取接口与缓存键测试样例</summary>
 
