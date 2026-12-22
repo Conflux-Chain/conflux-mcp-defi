@@ -32,6 +32,7 @@ var minedSamples = map[int][]minedSample{
 		{"transfer", "0x8ce319460d78f396849e75cb99b337767d14e885367054c2644b62ac90c5b901", "5714805600000000", 1,
 			map[string]string{swapUSDT: "-1240000000000000000"}},
 		{"approval", "0xf826bc7c0bc0ff722e32b5a0ea28ec59a31436d836f4cd78b3339251ef8fe92f", "0", 0, nil},
+		{"system", "0x1f9807c6e8ac0c73646eac307b5ea7d9dff2bfab55dcc47f094bacf73e872eb5", "0", 0, nil},
 		// The Router returned 30830312388194918 of 30861142700583113247 Drip.
 		{"refund", "0x64dc523d01f69f1f6ee04397b3ff6f37465e6bb20ffbd5d31c46ed3d5903f9ba", "4218620000000000", 2,
 			map[string]string{"native": "-30830312388194918329", mainUSDT0: "1000000"}},
@@ -94,7 +95,7 @@ func (s minedSample) checkReceipt(t *testing.T, r readOnlyRPC, got service.Trans
 	t.Helper()
 	var receipt struct {
 		TransactionHash     common.Hash
-		From                common.Address
+		From                *common.Address
 		BlockNumber, Status hexutil.Uint64
 		GasFee              *hexutil.Big
 		Logs                []struct {
@@ -111,7 +112,7 @@ func (s minedSample) checkReceipt(t *testing.T, r readOnlyRPC, got service.Trans
 	if s.name == "failed" {
 		status, code = "failed", 0
 	}
-	if got.ChainID != r.id || got.Hash != s.hash || receipt.TransactionHash.Hex() != s.hash || got.From != receipt.From.Hex() ||
+	if got.ChainID != r.id || got.Hash != s.hash || receipt.TransactionHash.Hex() != s.hash || receipt.From == nil || got.From != receipt.From.Hex() ||
 		got.BlockNumber != strconv.FormatUint(uint64(receipt.BlockNumber), 10) || got.Confirmations == 0 || got.Status != status || receipt.Status != code ||
 		receipt.GasFee == nil || got.NetworkFee == nil || *got.NetworkFee != receipt.GasFee.ToInt().String() || *got.NetworkFee != s.fee {
 		t.Fatalf("unexpected status or gasFee for %s: %+v", s.hash, got)

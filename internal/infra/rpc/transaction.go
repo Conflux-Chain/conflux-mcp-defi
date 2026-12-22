@@ -16,7 +16,7 @@ type Transaction struct {
 	Hash        common.Hash     `json:"hash"`
 	BlockHash   *common.Hash    `json:"blockHash"`
 	BlockNumber *hexutil.Uint64 `json:"blockNumber"`
-	From        common.Address  `json:"from"`
+	From        *common.Address `json:"from"`
 	To          *common.Address `json:"to"`
 	Value       *hexutil.Big    `json:"value"`
 }
@@ -25,7 +25,7 @@ type Receipt struct {
 	TransactionHash common.Hash       `json:"transactionHash"`
 	BlockHash       common.Hash       `json:"blockHash"`
 	BlockNumber     *hexutil.Uint64   `json:"blockNumber"`
-	From            common.Address    `json:"from"`
+	From            *common.Address   `json:"from"`
 	To              *common.Address   `json:"to"`
 	ContractAddress *common.Address   `json:"contractAddress"`
 	Status          string            `json:"status"`
@@ -38,8 +38,9 @@ func ReadReceipt(ctx context.Context, source Caller, chainID int, hash common.Ha
 	if err := source.Call(ctx, chainID, "eth_getTransactionReceipt", &receipt, hash.Hex()); err != nil {
 		return nil, errors.New("cannot read transaction receipt")
 	}
+	// eSpace system transactions can explicitly identify the zero address as sender.
 	if receipt != nil && (hash == (common.Hash{}) || receipt.TransactionHash != hash || receipt.BlockHash == (common.Hash{}) ||
-		receipt.From == (common.Address{}) || receipt.BlockNumber == nil) {
+		receipt.From == nil || receipt.BlockNumber == nil) {
 		return nil, errors.New("invalid transaction receipt")
 	}
 	return receipt, nil
@@ -50,7 +51,7 @@ func ReadTransaction(ctx context.Context, source Caller, chainID int, hash commo
 	if err := source.Call(ctx, chainID, "eth_getTransactionByHash", &tx, hash.Hex()); err != nil {
 		return nil, errors.New("cannot read transaction")
 	}
-	if tx != nil && (hash == (common.Hash{}) || tx.Hash != hash || tx.From == (common.Address{})) {
+	if tx != nil && (hash == (common.Hash{}) || tx.Hash != hash || tx.From == nil) {
 		return nil, errors.New("invalid transaction")
 	}
 	return tx, nil

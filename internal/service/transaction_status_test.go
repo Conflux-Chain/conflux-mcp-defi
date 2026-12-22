@@ -227,3 +227,42 @@ func TestGetTransactionStatusMissingIdentityCannotMatchZeroHash(t *testing.T) {
 		}
 	}
 }
+
+func TestGetTransactionStatusExplicitZeroSender(t *testing.T) {
+	zero := common.Address{}
+	receipt, tx := statusReceipt("0x1"), statusTransaction()
+	receipt["from"], tx["from"], receipt["gasFee"] = zero, zero, "0x0"
+	trace := callTrace([]int{}, 0, "call", zero, statusTarget, "0x0")
+	token := common.HexToAddress("0x03")
+	receipt["logs"] = []any{
+		transferLog(token, zero, statusTarget, "0x2a"),
+		transferLog(token, statusTarget, zero, "0x1"),
+	}
+	fields := statusJSON(t, statusRPC(t, receipt, tx, []any{trace}))
+	if string(fields["status"]) != `"executed"` || string(fields["from"]) != `"`+zero.Hex()+`"` ||
+		string(fields["networkFee"]) != `"0"` || string(fields["assetChanges"]) != "[]" {
+		t.Fatalf("unexpected system transaction: %s", fields)
+	}
+	pending := map[string]any{"hash": statusHash, "from": zero, "blockHash": nil}
+	fields = statusJSON(t, statusRPC(t, nil, pending, nil))
+	if string(fields["status"]) != `"pending"` || string(fields["from"]) != `"`+zero.Hex()+`"` {
+		t.Fatalf("unexpected pending sender: %s", fields)
+	}
+}
+
+func TestGetTransactionStatusRejectsAbsentSender(t *testing.T) {
+	for _, missing := range []bool{true, false} {
+		receipt, tx := statusReceipt("0x1"), statusTransaction()
+		if missing {
+			delete(receipt, "from")
+			delete(tx, "from")
+		} else {
+			receipt["from"], tx["from"] = nil, nil
+		}
+		for _, rpc := range []*fakeTransferRPC{statusRPC(t, receipt, nil, nil), statusRPC(t, nil, tx, nil)} {
+			if got, err := NewTransactionService(rpc).GetTransactionStatus(t.Context(), 1030, statusHash); err == nil {
+				t.Errorf("accepted absent sender (missing=%v): %+v", missing, got)
+			}
+		}
+	}
+}

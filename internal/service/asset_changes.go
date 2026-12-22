@@ -38,12 +38,16 @@ func (s *TransactionService) assetChanges(ctx context.Context, chainID int, rece
 		changes = append(changes, change)
 	}
 
+	// Zero denotes minting or burning in ERC-20 Transfer events.
+	if *receipt.From == (common.Address{}) {
+		return changes
+	}
 	nets := make(map[common.Address]*big.Int)
 	for _, transfer := range receipt.TokenTransfers() {
 		if nets[transfer.Token] == nil {
 			nets[transfer.Token] = new(big.Int)
 		}
-		addTransfer(nets[transfer.Token], receipt.From, transfer.From, transfer.To, transfer.Amount)
+		addTransfer(nets[transfer.Token], *receipt.From, transfer.From, transfer.To, transfer.Amount)
 	}
 	firstToken := len(changes)
 	tokens, _ := ListWhitelistedTokens(chainID)
@@ -80,8 +84,9 @@ func (s *TransactionService) nativeNet(ctx context.Context, chainID int, receipt
 	// Bound both optional reads so a slow node cannot hold the receipt indefinitely.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	account := *receipt.From
 	tx, err := infrarpc.ReadTransaction(ctx, s.source, chainID, receipt.TransactionHash)
-	if err != nil || tx == nil || tx.Value == nil || tx.From != receipt.From ||
+	if err != nil || tx == nil || tx.Value == nil || *tx.From != account ||
 		tx.BlockHash == nil || *tx.BlockHash != receipt.BlockHash ||
 		(tx.BlockNumber != nil && *tx.BlockNumber != *receipt.BlockNumber) {
 		return nil, "transaction_unverified"
@@ -91,7 +96,7 @@ func (s *TransactionService) nativeNet(ctx context.Context, chainID int, receipt
 		return nil, "trace_unavailable"
 	}
 	root := &traces[0]
-	if root.Reverted() || root.Action.From == nil || *root.Action.From != tx.From ||
+	if root.Reverted() || root.Action.From == nil || *root.Action.From != account ||
 		root.Action.Value == nil || root.Action.Value.ToInt().Cmp(tx.Value.ToInt()) != 0 {
 		return nil, "trace_mismatch"
 	}
@@ -108,7 +113,7 @@ func (s *TransactionService) nativeNet(ctx context.Context, chainID int, receipt
 	}
 
 	net := new(big.Int)
-	addTransfer(net, receipt.From, tx.From, *target, tx.Value.ToInt())
+	addTransfer(net, account, *tx.From, *target, tx.Value.ToInt())
 	// ReadTraces verifies contiguous subtrees, so the parent is always one level up.
 	stack := []executionContext{{address: *target}}
 	for i := 1; i < len(traces); i++ {
@@ -119,7 +124,7 @@ func (s *TransactionService) nativeNet(ctx context.Context, chainID int, receipt
 			continue
 		}
 		depth := len(trace.Path)
-		child, ok := addInternalTransfer(net, receipt.From, stack[depth-1], trace)
+		child, ok := addInternalTransfer(net, account, stack[depth-1], trace)
 		if !ok {
 			return nil, "trace_mismatch"
 		}
