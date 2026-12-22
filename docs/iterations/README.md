@@ -6,6 +6,6 @@
 | 002 | 钱包余额及 USDT 估值 · [Spec](002-wallet-balance/spec.md) · [Design](002-wallet-balance/design.md) · [Plan](002-wallet-balance/plan.md) |
 | 003 | CFX、ERC-20 转账及转账结果核验 · [Spec](003-transfers/spec.md) · [Design](003-transfers/design.md) · [Plan](003-transfers/plan.md) |
 | 004 | ERC-20 授权管理 · [Spec](004-erc20-approvals/spec.md) · [Design](004-erc20-approvals/design.md) · [Plan](004-erc20-approvals/plan.md) |
-| 005 | Swappi 询价、兑换及通用交易结果核验 · [Spec](005-swappi-swap/spec.md) |
+| 005 | Swappi 询价、兑换及通用交易结果核验 · [Spec](005-swappi-swap/spec.md) · [Design](005-swappi-swap/design.md) |
 | 006 | WallFreeX 接入及跨 DEX 比价 |
 | 007 | PoS Pool 查询、质押操作及资产总览补全 |
