@@ -21,18 +21,19 @@ func NewTransactionService(source infrarpc.Caller) *TransactionService {
 }
 
 type TransactionStatus struct {
-	ChainID                 int           `json:"chainId"`
-	Hash                    string        `json:"txHash"`
-	Status                  string        `json:"status"`
-	From                    string        `json:"from,omitempty"`
-	NetworkFee              *string       `json:"networkFee,omitempty"`
-	AssetChanges            []AssetChange `json:"assetChanges,omitzero"`
-	BlockNumber             string        `json:"blockNumber,omitempty"`
-	Confirmations           uint64        `json:"confirmations"`
-	SafeStatus              string        `json:"safeStatus"`
-	FinalizedStatus         string        `json:"finalizedStatus"`
-	ResubmissionRecommended bool          `json:"resubmissionRecommended"`
-	QueriedAt               string        `json:"queriedAt"`
+	ChainID                   int           `json:"chainId"`
+	Hash                      string        `json:"txHash"`
+	Status                    string        `json:"status"`
+	From                      string        `json:"from,omitempty"`
+	NetworkFee                *string       `json:"networkFee,omitempty"`
+	AssetChanges              []AssetChange `json:"assetChanges,omitzero"`
+	ERC20ChangesUnknownReason string        `json:"erc20ChangesUnknownReason,omitempty"`
+	BlockNumber               string        `json:"blockNumber,omitempty"`
+	Confirmations             uint64        `json:"confirmations"`
+	SafeStatus                string        `json:"safeStatus"`
+	FinalizedStatus           string        `json:"finalizedStatus"`
+	ResubmissionRecommended   bool          `json:"resubmissionRecommended"`
+	QueriedAt                 string        `json:"queriedAt"`
 }
 
 // An unknown fee must be explicit on mined transactions and absent before mining.
@@ -117,6 +118,9 @@ func (s *TransactionService) GetTransactionStatus(ctx context.Context, chainID i
 	base.FinalizedStatus = s.blockSafetyStatus(ctx, chainID, blockNumber, "finalized")
 	if base.Status == "executed" {
 		base.AssetChanges = s.assetChanges(ctx, chainID, receipt)
+		if receipt.Logs == nil {
+			base.ERC20ChangesUnknownReason = "logs_unavailable"
+		}
 	} else {
 		base.AssetChanges = []AssetChange{}
 	}

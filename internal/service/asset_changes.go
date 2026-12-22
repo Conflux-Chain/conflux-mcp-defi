@@ -109,6 +109,8 @@ func (s *TransactionService) nativeNet(ctx context.Context, chainID int, receipt
 
 	net := new(big.Int)
 	addTransfer(net, receipt.From, tx.From, *target, tx.Value.ToInt())
+	// ReadTraces verifies contiguous subtrees, so the parent is always one level up.
+	stack := []executionContext{{address: *target}}
 	for i := 1; i < len(traces); i++ {
 		trace := &traces[i]
 		if trace.Reverted() {
@@ -116,41 +118,60 @@ func (s *TransactionService) nativeNet(ctx context.Context, chainID int, receipt
 			i += *trace.Subtraces
 			continue
 		}
-		if !addInternalTransfer(net, receipt.From, trace) {
+		depth := len(trace.Path)
+		child, ok := addInternalTransfer(net, receipt.From, stack[depth-1], trace)
+		if !ok {
 			return nil, "trace_mismatch"
 		}
+		stack = append(stack[:depth], child)
 	}
 	return net, ""
 }
 
-func addInternalTransfer(net *big.Int, account common.Address, trace *infrarpc.Trace) bool {
-	if trace.Valid == nil && trace.Result == nil && trace.Type == "call" {
-		return false
-	}
+type executionContext struct {
+	address  common.Address
+	readOnly bool
+}
+
+func addInternalTransfer(net *big.Int, account common.Address, parent executionContext, trace *infrarpc.Trace) (executionContext, bool) {
 	action := trace.Action
 	from, to, value := action.From, action.To, action.Value
+	if trace.Type == "suicide" || trace.Type == "selfdestruct" {
+		from, to, value = action.Address, action.RefundAddress, action.Balance
+	}
+	if from == nil || *from != parent.address {
+		return executionContext{}, false
+	}
 	switch trace.Type {
 	case "call":
+		if to == nil || (trace.Valid == nil && trace.Result == nil) {
+			return executionContext{}, false
+		}
 		switch action.CallType {
-		case "delegatecall", "callcode", "staticcall":
-			return true
+		case "delegatecall", "callcode":
+			// Only the code changes. Descendants still spend from the caller.
+			return parent, true
+		case "staticcall":
+			return executionContext{address: *to, readOnly: true}, true
 		case "call":
 		default:
-			return false
+			return executionContext{}, false
 		}
 	case "create":
-		if trace.Result == nil {
-			return false
+		if parent.readOnly || trace.Result == nil {
+			return executionContext{}, false
 		}
 		to = trace.Result.Address
 	case "suicide", "selfdestruct":
-		from, to, value = action.Address, action.RefundAddress, action.Balance
+		if parent.readOnly || *trace.Subtraces != 0 {
+			return executionContext{}, false
+		}
 	default:
-		return false
+		return executionContext{}, false
 	}
-	if from == nil || to == nil || value == nil {
-		return false
+	if to == nil || value == nil || (parent.readOnly && value.ToInt().Sign() != 0) {
+		return executionContext{}, false
 	}
 	addTransfer(net, account, *from, *to, value.ToInt())
-	return true
+	return executionContext{address: *to, readOnly: parent.readOnly}, true
 }

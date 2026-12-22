@@ -151,6 +151,8 @@ JSON-RPC Batch 合并 HTTP 请求，按方法调用限流时仍计 N 次。使�
 | `executed`，核验完整 | `receipt.from` | 按收据返回 | 列出各项净变化，确认无净变化时返回 `[]` |
 | `executed`，Trace 不可用或不可信 | `receipt.from` | 按收据返回 | 保留已核实的 ERC-20 项，CFX 项返回 `amount: null` 和原因 |
 
+仅在成功收据的 `logs` 缺失或为 `null` 时，顶层返回 `erc20ChangesUnknownReason: "logs_unavailable"`，保留已核实的状态、费用和 CFX 净额。
+
 Trace 超时、限流、缺失或与交易矛盾时，保留原交易状态和确认信息。即使 `tx.value` 为零，也可能有内部 CFX 转入。此时不能用 `tx.value` 或空数组代替未知净额。
 
 ## 代码职责

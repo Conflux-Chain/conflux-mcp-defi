@@ -80,6 +80,7 @@ func TestGetTransactionStatusJSON(t *testing.T) {
 	pending := map[string]any{"hash": statusHash, "from": statusSender, "blockHash": nil}
 	failed := statusReceipt("0x0")
 	delete(failed, "gasFee")
+	delete(failed, "logs")
 	zero := statusReceipt("0x1")
 	zero["gasFee"] = "0x0"
 	for _, tc := range []struct {
@@ -99,9 +100,47 @@ func TestGetTransactionStatusJSON(t *testing.T) {
 			if tc.status == "not_found" {
 				from = ""
 			}
-			if string(fields["status"]) != `"`+tc.status+`"` || string(fields["from"]) != from ||
+			if fields["erc20ChangesUnknownReason"] != nil || string(fields["status"]) != `"`+tc.status+`"` || string(fields["from"]) != from ||
 				string(fields["networkFee"]) != tc.fee || string(fields["assetChanges"]) != tc.changes {
 				t.Fatalf("wrong fields for %s: %s", tc.status, fields)
+			}
+		})
+	}
+}
+
+func TestGetTransactionStatusLogAvailability(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, reason string
+	}{
+		{"missing", "0x0", `"logs_unavailable"`},
+		{"null", "0x5", `"logs_unavailable"`},
+		{"empty", "0x0", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			receipt, tx := statusReceipt("0x1"), statusTransaction()
+			switch tc.name {
+			case "missing":
+				delete(receipt, "logs")
+			case "null":
+				receipt["logs"] = nil
+			}
+			tx["value"] = tc.value
+			fields := statusJSON(t, statusRPC(t, receipt, tx, []any{rootCall(tc.value, 0)}))
+			if string(fields["status"]) != `"executed"` || string(fields["networkFee"]) != `"42"` ||
+				string(fields["erc20ChangesUnknownReason"]) != tc.reason {
+				t.Fatalf("status=%s networkFee=%s erc20ChangesUnknownReason=%s, want reason %s",
+					fields["status"], fields["networkFee"], fields["erc20ChangesUnknownReason"], tc.reason)
+			}
+			if tc.value == "0x0" {
+				if string(fields["assetChanges"]) != "[]" {
+					t.Fatalf("unexpected changes: %s", fields["assetChanges"])
+				}
+				return
+			}
+			var changes []struct{ Kind, Amount string }
+			if err := json.Unmarshal(fields["assetChanges"], &changes); err != nil || len(changes) != 1 ||
+				changes[0].Kind != "native" || changes[0].Amount != "-5" {
+				t.Fatalf("lost verified CFX change: %s", fields["assetChanges"])
 			}
 		})
 	}

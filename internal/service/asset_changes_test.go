@@ -123,12 +123,63 @@ func TestAssetChangesCFXCreationAndSelfDestruct(t *testing.T) {
 }
 
 func TestAssetChangesCFXInternalPayment(t *testing.T) {
-	rpc := statusRPC(t, statusReceipt("0x1"), statusTransaction(), []any{
-		callTrace([]int{0, 0}, 0, "call", statusTarget, statusSender, "0x10000000000000001"),
-		rootCall("0x0", 2),
-		callTrace([]int{0}, 1, "delegatecall", statusTarget, common.HexToAddress("0x04"), "0x0"),
-	})
-	assertNativeAmount(t, rpc, "18446744073709551617")
+	other := common.HexToAddress("0x04")
+	for _, tc := range []struct {
+		callType string
+		payer    common.Address
+	}{
+		{"delegatecall", statusTarget},
+		{"callcode", statusTarget},
+		{"call", other},
+	} {
+		t.Run(tc.callType, func(t *testing.T) {
+			rpc := statusRPC(t, statusReceipt("0x1"), statusTransaction(), []any{
+				callTrace([]int{0, 0}, 0, "call", tc.payer, statusSender, "0x10000000000000001"),
+				rootCall("0x0", 2),
+				callTrace([]int{0}, 1, tc.callType, statusTarget, other, "0x0"),
+			})
+			assertNativeAmount(t, rpc, "18446744073709551617")
+		})
+	}
+}
+
+func TestAssetChangesCFXRejectImpossiblePayments(t *testing.T) {
+	other := common.HexToAddress("0x04")
+	receipt := statusReceipt("0x1")
+	receipt["logs"] = []any{transferLog(other, statusTarget, statusSender, "0x5")}
+	child := func(callType string) map[string]any {
+		return callTrace([]int{0}, 1, callType, statusTarget, other, "0x0")
+	}
+	payment := func(payer common.Address, path ...int) map[string]any {
+		return callTrace(path, 0, "call", payer, statusSender, "0x7")
+	}
+	create := payment(other, 0)
+	create["type"], create["result"] = "create", map[string]any{"address": statusSender}
+	destroy := payment(other, 0)
+	destroy["type"] = "suicide"
+	destroy["action"] = map[string]any{"address": other, "refundAddress": statusSender, "balance": "0x7"}
+	for name, traces := range map[string][]any{
+		"unexpected direct caller": {rootCall("0x0", 1), payment(other, 0)},
+		"wrong delegate context":   {rootCall("0x0", 2), child("delegatecall"), payment(other, 0, 0)},
+		"wrong call context":       {rootCall("0x0", 2), child("call"), payment(statusTarget, 0, 0)},
+		"static payment":           {rootCall("0x0", 2), child("staticcall"), payment(other, 0, 0)},
+		"unexpected creator":       {rootCall("0x0", 1), create},
+		"unexpected selfdestruct":  {rootCall("0x0", 1), destroy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fields := statusJSON(t, statusRPC(t, receipt, statusTransaction(), traces))
+			var changes []struct {
+				Address, Reason string
+				Amount          json.RawMessage
+			}
+			if err := json.Unmarshal(fields["assetChanges"], &changes); err != nil || len(changes) != 2 ||
+				string(fields["networkFee"]) != `"42"` || string(fields["status"]) != `"executed"` ||
+				changes[0].Address != "native" || string(changes[0].Amount) != "null" || changes[0].Reason == "" ||
+				changes[1].Address != other.Hex() || string(changes[1].Amount) != `"5"` {
+				t.Fatalf("unverified payment or lost ERC-20: %s", fields["assetChanges"])
+			}
+		})
+	}
 }
 
 func TestAssetChangesCFXRejectIncompleteSubtrees(t *testing.T) {
