@@ -1,0 +1,156 @@
+package service
+
+import (
+	"context"
+	"math/big"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+)
+
+type AssetChange struct {
+	Kind     string  `json:"kind"`
+	Address  string  `json:"address"`
+	Amount   *string `json:"amount"`
+	Reason   string  `json:"reason,omitempty"`
+	Symbol   string  `json:"symbol,omitempty"`
+	Decimals *uint8  `json:"decimals,omitempty"`
+	Name     string  `json:"name,omitempty"`
+}
+
+func (s *TransactionService) assetChanges(ctx context.Context, chainID int, receipt *infrarpc.Receipt) []AssetChange {
+	changes := []AssetChange{}
+	native, reason := s.nativeNet(ctx, chainID, receipt)
+	if native == nil || native.Sign() != 0 {
+		decimals := uint8(18)
+		change := AssetChange{
+			Kind: "native", Address: "native", Symbol: "CFX", Decimals: &decimals,
+			Name: "Conflux Network Token", Reason: reason,
+		}
+		if native != nil {
+			amount := native.String()
+			change.Amount = &amount
+		}
+		changes = append(changes, change)
+	}
+
+	nets := make(map[common.Address]*big.Int)
+	for _, transfer := range receipt.TokenTransfers() {
+		if nets[transfer.Token] == nil {
+			nets[transfer.Token] = new(big.Int)
+		}
+		addTransfer(nets[transfer.Token], receipt.From, transfer.From, transfer.To, transfer.Amount)
+	}
+	firstToken := len(changes)
+	tokens, _ := ListWhitelistedTokens(chainID)
+	for contract, net := range nets {
+		if net.Sign() == 0 {
+			continue
+		}
+		amount := net.String()
+		change := AssetChange{Kind: "ERC20", Address: contract.Hex(), Amount: &amount}
+		for _, token := range tokens {
+			if strings.EqualFold(token.Address, change.Address) {
+				change.Name, change.Symbol, change.Decimals = token.Name, token.Symbol, &token.Decimals
+				break
+			}
+		}
+		changes = append(changes, change)
+	}
+	slices.SortFunc(changes[firstToken:], func(a, b AssetChange) int {
+		return strings.Compare(a.Address, b.Address)
+	})
+	return changes
+}
+
+func addTransfer(net *big.Int, account, from, to common.Address, value *big.Int) {
+	if account == from {
+		net.Sub(net, value)
+	}
+	if account == to {
+		net.Add(net, value)
+	}
+}
+
+func (s *TransactionService) nativeNet(ctx context.Context, chainID int, receipt *infrarpc.Receipt) (*big.Int, string) {
+	// Bound both optional reads so a slow node cannot hold the receipt indefinitely.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	tx, err := infrarpc.ReadTransaction(ctx, s.source, chainID, receipt.TransactionHash)
+	if err != nil || tx == nil || tx.Value == nil || tx.From != receipt.From ||
+		tx.BlockHash == nil || *tx.BlockHash != receipt.BlockHash ||
+		(tx.BlockNumber != nil && *tx.BlockNumber != *receipt.BlockNumber) {
+		return nil, "transaction_unverified"
+	}
+	traces, err := infrarpc.ReadTraces(ctx, s.source, chainID, receipt)
+	if err != nil {
+		return nil, "trace_unavailable"
+	}
+	root := &traces[0]
+	if root.Reverted() || root.Action.From == nil || *root.Action.From != tx.From ||
+		root.Action.Value == nil || root.Action.Value.ToInt().Cmp(tx.Value.ToInt()) != 0 {
+		return nil, "trace_mismatch"
+	}
+	target := tx.To
+	if target == nil {
+		target = receipt.ContractAddress
+		if target == nil || receipt.To != nil || root.Type != "create" ||
+			root.Result == nil || root.Result.Address == nil || *root.Result.Address != *target {
+			return nil, "trace_mismatch"
+		}
+	} else if root.Type != "call" || root.Action.CallType != "call" || root.Action.To == nil ||
+		*root.Action.To != *target || (receipt.To != nil && *receipt.To != *target) || receipt.ContractAddress != nil {
+		return nil, "trace_mismatch"
+	}
+
+	net := new(big.Int)
+	addTransfer(net, receipt.From, tx.From, *target, tx.Value.ToInt())
+	for i := 1; i < len(traces); i++ {
+		trace := &traces[i]
+		if trace.Reverted() {
+			// No value transfer survives a revert, including successful descendants.
+			i += *trace.Subtraces
+			continue
+		}
+		if !addInternalTransfer(net, receipt.From, trace) {
+			return nil, "trace_mismatch"
+		}
+	}
+	return net, ""
+}
+
+func addInternalTransfer(net *big.Int, account common.Address, trace *infrarpc.Trace) bool {
+	if trace.Valid == nil && trace.Result == nil && trace.Type == "call" {
+		return false
+	}
+	action := trace.Action
+	from, to, value := action.From, action.To, action.Value
+	switch trace.Type {
+	case "call":
+		switch action.CallType {
+		case "delegatecall", "callcode", "staticcall":
+			return true
+		case "call":
+		default:
+			return false
+		}
+	case "create":
+		if trace.Result == nil {
+			return false
+		}
+		to = trace.Result.Address
+	case "suicide", "selfdestruct":
+		from, to, value = action.Address, action.RefundAddress, action.Balance
+	default:
+		return false
+	}
+	if from == nil || to == nil || value == nil {
+		return false
+	}
+	addTransfer(net, account, *from, *to, value.ToInt())
+	return true
+}

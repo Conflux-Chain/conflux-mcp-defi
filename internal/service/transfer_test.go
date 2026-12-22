@@ -124,7 +124,7 @@ func TestGetTransactionStatusTreatsZeroHashAsNotFound(t *testing.T) {
 func TestGetTransactionStatusReturnsPendingWhenTransactionHasNoReceipt(t *testing.T) {
 	source := &fakeTransferRPC{}
 	setRPCResponse(t, source, "eth_getTransactionReceipt", nil)
-	setRPCResponse(t, source, "eth_getTransactionByHash", map[string]any{"hash": "0x1234", "blockNumber": nil})
+	setRPCResponse(t, source, "eth_getTransactionByHash", map[string]any{"hash": statusHash, "from": statusSender, "blockNumber": nil})
 	service := NewTransferService(source)
 
 	status, err := service.GetTransactionStatus(context.Background(), TestnetChainID, common.HexToHash("0x1234"))
@@ -138,7 +138,8 @@ func TestGetTransactionStatusReturnsPendingWhenTransactionHasNoReceipt(t *testin
 
 func TestGetTransactionStatusReportsExecutionAndConfirmations(t *testing.T) {
 	source := &fakeTransferRPC{}
-	setRPCResponse(t, source, "eth_getTransactionReceipt", map[string]any{"status": "0x1", "blockNumber": "0x10"})
+	setRPCResponse(t, source, "eth_getTransactionReceipt", statusReceipt("0x1"))
+	setRPCResponse(t, source, "eth_getTransactionByHash", statusTransaction())
 	setRPCResponse(t, source, "eth_blockNumber", "0x12")
 	setRPCBlockResponse(t, source, "safe", map[string]any{"number": "0x11"})
 	setRPCBlockResponse(t, source, "finalized", map[string]any{"number": "0xf"})
@@ -155,7 +156,7 @@ func TestGetTransactionStatusReportsExecutionAndConfirmations(t *testing.T) {
 
 func TestGetTransactionStatusReportsFailedReceipt(t *testing.T) {
 	source := &fakeTransferRPC{}
-	setRPCResponse(t, source, "eth_getTransactionReceipt", map[string]any{"status": "0x0", "blockNumber": "0x10"})
+	setRPCResponse(t, source, "eth_getTransactionReceipt", statusReceipt("0x0"))
 	setRPCResponse(t, source, "eth_blockNumber", "0x10")
 	setRPCBlockResponse(t, source, "safe", map[string]any{"number": "0x10"})
 	setRPCBlockResponse(t, source, "finalized", map[string]any{"number": "0x10"})

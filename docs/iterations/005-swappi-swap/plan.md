@@ -29,11 +29,11 @@
 
 ### 1. 通用交易核验
 
-- [ ] 扩充 `internal/service/transfer_test.go` 的模拟收据和交易，新增 `internal/service/transaction_status_test.go`、`internal/service/asset_changes_test.go`。保留原四种状态、确认数、safe 和 finalized 断言。运行 `go test ./internal/service -run 'Test(GetTransactionStatus|AssetChanges)' -count=1`。
-- [ ] 从 `internal/service/transfer.go` 提取 `TransactionService` 到 `internal/service/transaction_status.go`，保留旧调用入口转发。新增 `internal/infra/rpc/transaction.go` 解码交易、收据和 Trace，校验交易哈希、区块哈希和发起地址。
-- [ ] 在 `internal/service/asset_changes.go` 按[核验规则](design.md#通用收付核验)汇总净额。覆盖授权、自转、铸造、销毁、同币多笔、退款、合约创建、回滚子树与重名事件。Trace 超时或矛盾时保留 ERC-20 结果，CFX 净额标为未知。
-- [ ] 对照[状态表](design.md#按交易状态返回结果)断言 `from`、`networkFee`、`assetChanges` 的序列化。区分未上链时省略费用及收付、失败时空数组、未知金额 `null` 和已知零费用 `"0"`。
-- [ ] 复跑上述测试及 `go test ./internal/infra/rpc ./cmd/defi-mcp -count=1`，通过后提交 `feat: 核验单笔交易的实际网络费和资产净变化`。
+- [x] 扩充 `internal/service/transfer_test.go` 的模拟收据和交易，新增 `internal/service/transaction_status_test.go`、`internal/service/asset_changes_test.go`。保留原四种状态、确认数、safe 和 finalized 断言。运行 `go test ./internal/service -run 'Test(GetTransactionStatus|AssetChanges)' -count=1`。
+- [x] 从 `internal/service/transfer.go` 提取 `TransactionService` 到 `internal/service/transaction_status.go`，保留旧调用入口转发。新增 `internal/infra/rpc/transaction.go` 解码交易、收据和 Trace，校验交易哈希、区块哈希和发起地址。
+- [x] 在 `internal/service/asset_changes.go` 按[核验规则](design.md#通用收付核验)汇总净额。覆盖授权、自转、铸造、销毁、同币多笔、退款、合约创建、回滚子树与重名事件。Trace 超时或矛盾时保留 ERC-20 结果，CFX 净额标为未知。
+- [x] 对照[状态表](design.md#按交易状态返回结果)断言 `from`、`networkFee`、`assetChanges` 的序列化。区分未上链时省略费用及收付、失败时空数组、未知金额 `null` 和已知零费用 `"0"`。
+- [x] 复跑上述测试及 `go test ./internal/infra/rpc ./cmd/defi-mcp -count=1`，通过后提交 `feat: 核验单笔交易的实际网络费和资产净变化`。
 
 <details><summary>接口与收据测试样例</summary>
 
