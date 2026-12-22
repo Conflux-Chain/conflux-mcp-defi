@@ -143,10 +143,10 @@ func TestSwapLimit(t *testing.T) {
 
 ### 5. MCP 工具接入
 
-- [ ] 新增 `cmd/defi-mcp/swap_mcp_test.go`、`transaction_mcp_test.go`，沿用 `approval_mcp_test.go` 的标准客户端与模拟 RPC。运行 `go test ./cmd/defi-mcp ./internal/mcp -count=1`。检查发现列表、只读声明、输入输出 Schema、结构化结果与文本 JSON 一致。
-- [ ] 新增 `internal/mcp/swap.go`、`transaction.go`，修改 `server.go`、`transfer.go` 和 `cmd/defi-mcp/main.go`。新入口注入任务 1 至 4 的服务，旧入口保持兼容。状态工具只注册一次。预热和刷新按链隔离，随进程上下文退出。
-- [ ] 按[工具规范](../../standards/mcp-tool-spec.md)测试错误脱敏。漏传滑点与显式零分开，非法网络、双金额、零金额、错误地址或外部调用数据均在 RPC 前拒绝。保留可操作的失败原因，避免 `transferErrors` 覆盖提示。
-- [ ] 串联 `quote_swap`、`prepare_swap`、`prepare_erc20_approval` 和授权后重试。验证状态查询兼容旧字段，错误响应无钱包请求或原始 RPC 错误。复跑测试，通过后提交 `feat: 接入兑换工具与通用交易核验`。
+- [x] 新增 `cmd/defi-mcp/swap_mcp_test.go`、`transaction_mcp_test.go`，沿用 `approval_mcp_test.go` 的标准客户端与模拟 RPC。运行 `go test ./cmd/defi-mcp ./internal/mcp -count=1`。检查发现列表、只读声明、输入输出 Schema、结构化结果与文本 JSON 一致。
+- [x] 新增 `internal/mcp/swap.go`、`transaction.go`，修改 `server.go`、`transfer.go` 和 `cmd/defi-mcp/main.go`。新入口注入任务 1 至 4 的服务，旧入口保持兼容。状态工具只注册一次。预热和刷新按链隔离，随进程上下文退出。
+- [x] 按[工具规范](../../standards/mcp-tool-spec.md)测试错误脱敏。漏传滑点与显式零分开，非法网络、双金额、零金额、错误地址或外部调用数据均在 RPC 前拒绝。保留可操作的失败原因，避免 `transferErrors` 覆盖提示。
+- [x] 串联 `quote_swap`、`prepare_swap`、`prepare_erc20_approval` 和授权后重试。验证状态查询兼容旧字段，错误响应无钱包请求或原始 RPC 错误。复跑测试，通过后提交 `feat: 接入兑换工具与通用交易核验`。
 
 <details><summary>工具注册与缺少金额的测试样例</summary>
 
