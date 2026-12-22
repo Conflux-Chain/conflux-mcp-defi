@@ -188,5 +188,5 @@ git diff --check
 ```
 
 - [x] 同步 `README.md` 功能表，保持现有快速启动和测试入口精简。提交 `test: 补充两网兑换与交易核验的只读验收`。对照 Spec 和安全红线自审整个分支。
-- [ ] 从 `codex/005-swappi-swap` 向 `main` 创建一个草稿 PR，按[验收记录](../../standards/workflow.md#验收记录)逐项列出模拟和真实网络证据。完成独立评审和 CI，修复问题并复验，提交用户评审。
-- [ ] 用户批准 PR 和验收结果且[合并门禁](../../standards/workflow.md#合并门禁)全部满足后，再 squash 合并。保留 GitHub 默认标题中的 PR 链接，按 `(#13)` 的格式使用本次实际编号。核对 `main` 提交标题后按流程清理分支。
+- [x] 从 `codex/005-swappi-swap` 向 `main` 创建[草稿 PR #14](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/14)，按[验收记录](../../standards/workflow.md#验收记录)逐项列出模拟和真实网络证据。独立评审、修复及复验结果见 PR。
+- [ ] CI 通过后提交用户评审。用户批准 PR 和验收结果且[合并门禁](../../standards/workflow.md#合并门禁)全部满足后，再 squash 合并。保留 GitHub 默认标题中的 `(#14)`，核对 `main` 提交标题后按流程清理分支。
