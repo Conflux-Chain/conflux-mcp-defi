@@ -177,7 +177,7 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 	if strings.TrimPrefix(code, "0x") == "" {
 		return TransferPreparation{}, errors.New("token contract does not exist")
 	}
-	tokenBalance, err := s.erc20Balance(ctx, chainID, token, from)
+	tokenBalance, err := erc20Balance(ctx, s.source, chainID, token, from)
 	if err != nil {
 		return TransferPreparation{}, err
 	}
@@ -244,14 +244,17 @@ func (s *TransferService) estimateCFXFee(ctx context.Context, chainID int, from,
 	return estimateFee(ctx, s.source, chainID, transaction)
 }
 
-func (s *TransferService) erc20Balance(ctx context.Context, chainID int, token, owner common.Address) (*big.Int, error) {
+func erc20Balance(ctx context.Context, source infrarpc.Caller, chainID int, token, owner common.Address) (*big.Int, error) {
+	if source == nil {
+		return nil, errors.New("RPC source is unavailable")
+	}
 	data, err := encodeERC20BalanceOf(owner)
 	if err != nil {
 		return nil, errors.New("cannot encode ERC-20 balance query")
 	}
 	var raw string
 	call := evmTransaction{From: owner.Hex(), To: token.Hex(), Data: data}
-	if err := s.source.Call(ctx, chainID, "eth_call", &raw, call, "latest"); err != nil {
+	if err := source.Call(ctx, chainID, "eth_call", &raw, call, "latest"); err != nil {
 		return nil, errors.New("cannot read ERC-20 balance")
 	}
 	return parseQuantity(raw, "ERC-20 balance")

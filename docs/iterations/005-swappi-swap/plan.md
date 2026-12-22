@@ -116,12 +116,12 @@ func TestSwappiRoundTrip(t *testing.T) {
 
 ### 4. 兑换准备
 
-- [ ] 新增 `internal/service/swap_prepare_test.go`、`internal/infra/swappi/router_test.go`。运行 `go test ./internal/service ./internal/infra/swappi -run 'Test(PrepareSwap|SwapLimit|Router)' -count=1`。以同价、变好、变差和仅区块变化的报价验证[三种返回状态](design.md#报价保护与授权)。
-- [ ] 在 `internal/service/swap_prepare.go` 核对网络、协议、资产及固定金额后调用 `QuoteSwap`。只用复核所得路径构造交易。收付变化时先返回新报价，禁止用滑点跳过确认。
-- [ ] 复用 `internal/service/transaction.go` 的余额和费用方法、`approval.go` 的 `GetERC20Allowance`。从 `transfer.go` 共享 ERC-20 余额读取。测试当前额度 42、目标 1000 时授权参数为 `"1000"`，额度刚好足够时继续，读取失败时报错。授权后重试从询价开始，CFX 跳过授权。
-- [ ] 在 `internal/infra/swappi/router.go` 编码[六种调用](design.md#钱包请求)。解码核对 Router、收款人、整条路径、金额限制、`value` 和期限。验证滑点提示边界、成交恰好达到限值、超出一个最小单位、整数溢出与交易过期。
-- [ ] 验证余额刚好足够、差一个最小单位、CFX 不足以同时支付投入和预留费用、估算失败。仅通过全部检查才返回钱包请求。
-- [ ] 复跑测试及 `go test ./internal/service -count=1`，通过后提交 `feat: 复核 Swappi 报价并准备钱包兑换请求`。
+- [x] 新增 `internal/service/swap_prepare_test.go`、`internal/infra/swappi/router_test.go`。运行 `go test ./internal/service ./internal/infra/swappi -run 'Test(PrepareSwap|SwapLimit|Router)' -count=1`。以同价、变好、变差和仅区块变化的报价验证[三种返回状态](design.md#报价保护与授权)。
+- [x] 在 `internal/service/swap_prepare.go` 核对网络、协议、资产及固定金额后调用 `QuoteSwap`。只用复核所得路径构造交易。收付变化时先返回新报价，禁止用滑点跳过确认。
+- [x] 复用 `internal/service/transaction.go` 的余额和费用方法、`approval.go` 的 `GetERC20Allowance`。从 `transfer.go` 共享 ERC-20 余额读取。测试当前额度 42、目标 1000 时授权参数为 `"1000"`，额度刚好足够时继续，读取失败时报错。授权后重试从询价开始，CFX 跳过授权。
+- [x] 在 `internal/infra/swappi/router.go` 编码[六种调用](design.md#钱包请求)。解码核对 Router、收款人、整条路径、金额限制、`value` 和期限。验证滑点提示边界、成交恰好达到限值、超出一个最小单位、整数溢出与交易过期。
+- [x] 验证余额刚好足够、差一个最小单位、CFX 不足以同时支付投入和预留费用、估算失败。仅通过全部检查才返回钱包请求。
+- [x] 复跑测试及 `go test ./internal/service -count=1`，通过后提交 `feat: 复核 Swappi 报价并准备钱包兑换请求`。
 
 <details><summary>准备接口与取整测试样例</summary>
 
