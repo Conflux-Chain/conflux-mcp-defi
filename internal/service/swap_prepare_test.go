@@ -55,6 +55,7 @@ type swapAccountRPC struct {
 	cfx, balance, allowance int64
 	calls                   []string
 	fault                   string
+	erc20Result             map[string]string
 	estimate                evmTransaction
 	settlement              int64
 	cancelAfterEstimate     context.CancelFunc
@@ -90,6 +91,9 @@ func (p *swapAccountRPC) Call(_ context.Context, id int, method string, result a
 			raw = fmt.Sprintf("0x%064x", p.allowance)
 		default:
 			return errors.New("unexpected call")
+		}
+		if result, ok := p.erc20Result[method]; ok {
+			raw = result
 		}
 	case "eth_estimateGas":
 		p.estimate = args[0].(evmTransaction)
@@ -321,6 +325,28 @@ func TestPrepareSwapCancelledAfterEstimate(t *testing.T) {
 	got, err := s.PrepareSwap(ctx, 71, p.owner, q, 100)
 	if err == nil || got.WalletRequest != nil {
 		t.Fatalf("request returned after cancellation: status=%s err=%v", got.Status, err)
+	}
+}
+
+func TestPrepareSwapRejectsMalformedERC20Results(t *testing.T) {
+	for method, field := range map[string]string{"balanceOf": "balance", "allowance": "allowance"} {
+		for name, raw := range map[string]string{
+			"short":    "0x03e8",
+			"31 bytes": "0x" + strings.Repeat("00", 29) + "03e8",
+			"33 bytes": "0x" + strings.Repeat("00", 31) + "03e8",
+			"signed":   "0x+" + strings.Repeat("0", 60) + "3e8",
+			"non-hex":  "0x" + strings.Repeat("0", 63) + "g",
+		} {
+			t.Run(method+"/"+name, func(t *testing.T) {
+				s, p, q := prepareFixture(t, 71, false, true, true)
+				p.erc20Result = map[string]string{method: raw}
+				got, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
+				if err == nil || !strings.Contains(err.Error(), field) || strings.Contains(err.Error(), raw) ||
+					got.Status != "" || got.WalletRequest != nil || slices.Contains(p.calls, "eth_estimateGas") {
+					t.Fatalf("status=%s err=%v calls=%v", got.Status, err, p.calls)
+				}
+			})
+		}
 	}
 }
 

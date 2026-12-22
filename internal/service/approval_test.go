@@ -77,7 +77,7 @@ func (f *fakeApprovalRPC) Call(_ context.Context, _ int, method string, result a
 }
 
 func approvalFixture() (*fakeApprovalRPC, common.Address, common.Address, common.Address) {
-	return &fakeApprovalRPC{code: "0x6000", allowance: "0x2a", gas: "0xea60", gasPrice: "0x2", balance: "0x100000"},
+	return &fakeApprovalRPC{code: "0x6000", allowance: common.BigToHash(big.NewInt(42)).Hex(), gas: "0xea60", gasPrice: "0x2", balance: "0x100000"},
 		common.HexToAddress("0x1111111111111111111111111111111111111111"),
 		common.HexToAddress("0x2222222222222222222222222222222222222222"),
 		common.HexToAddress("0x3333333333333333333333333333333333333333")
@@ -137,7 +137,7 @@ func TestPrepareERC20ApprovalBuildsApproveRequest(t *testing.T) {
 
 func TestPrepareERC20ApprovalAllowsZeroWithoutTokenBalance(t *testing.T) {
 	source, owner, token, spender := approvalFixture()
-	source.allowance = "0x0"
+	source.allowance = common.Hash{}.Hex()
 	got, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(0))
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +148,17 @@ func TestPrepareERC20ApprovalAllowsZeroWithoutTokenBalance(t *testing.T) {
 	for _, method := range source.calls {
 		if method == "eth_getTokenBalance" {
 			t.Fatal("approval preparation must not read token balance")
+		}
+	}
+}
+
+func TestPrepareERC20ApprovalRejectsMalformedAllowance(t *testing.T) {
+	for _, raw := range []string{"0x2a", "0x" + strings.Repeat("00", 32) + "2a"} {
+		source, owner, token, spender := approvalFixture()
+		source.allowance = raw
+		got, err := NewApprovalService(source).PrepareERC20Approval(t.Context(), 71, owner, token, spender, big.NewInt(1000))
+		if err == nil || !strings.Contains(err.Error(), "allowance") || len(got.WalletRequest.Params) != 0 {
+			t.Errorf("malformed allowance returned %d requests, err=%v", len(got.WalletRequest.Params), err)
 		}
 	}
 }

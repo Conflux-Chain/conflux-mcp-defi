@@ -172,7 +172,7 @@ func TestGetTransactionStatusReportsFailedReceipt(t *testing.T) {
 }
 
 func TestPrepareERC20TransferBuildsStandardTransferRequest(t *testing.T) {
-	source := &fakeTransferRPC{balance: "0x100000", token: "0x2000", code: "0x6000", gas: "0xea60", gasPrice: "0x2"}
+	source := &fakeTransferRPC{balance: "0x100000", token: common.BigToHash(big.NewInt(8192)).Hex(), code: "0x6000", gas: "0xea60", gasPrice: "0x2"}
 	service := NewTransferService(source)
 	from := common.HexToAddress("0x1111111111111111111111111111111111111111")
 	to := common.HexToAddress("0x2222222222222222222222222222222222222222")
@@ -197,8 +197,18 @@ func TestPrepareERC20TransferBuildsStandardTransferRequest(t *testing.T) {
 	}
 }
 
+func TestPrepareERC20TransferRejectsMalformedBalance(t *testing.T) {
+	for _, raw := range []string{"0x2000", "0x" + strings.Repeat("00", 31) + "2000"} {
+		source := &fakeTransferRPC{balance: "0x100000", token: raw, code: "0x6000", gas: "0xea60", gasPrice: "0x2"}
+		got, err := NewTransferService(source).PrepareERC20Transfer(t.Context(), 71, common.HexToAddress("0x1"), common.HexToAddress("0x2"), common.HexToAddress("0x3"), big.NewInt(1000))
+		if err == nil || !strings.Contains(err.Error(), "balance") || len(got.WalletRequest.Params) != 0 {
+			t.Errorf("malformed balance returned %d requests, err=%v", len(got.WalletRequest.Params), err)
+		}
+	}
+}
+
 func TestPrepareERC20TransferRejectsInsufficientTokenBalance(t *testing.T) {
-	source := &fakeTransferRPC{balance: "0x100000", token: "0x3e7", code: "0x6000", gas: "0xea60", gasPrice: "0x2"}
+	source := &fakeTransferRPC{balance: "0x100000", token: common.BigToHash(big.NewInt(999)).Hex(), code: "0x6000", gas: "0xea60", gasPrice: "0x2"}
 	service := NewTransferService(source)
 	from := common.HexToAddress("0x1111111111111111111111111111111111111111")
 	to := common.HexToAddress("0x2222222222222222222222222222222222222222")
@@ -211,7 +221,7 @@ func TestPrepareERC20TransferRejectsInsufficientTokenBalance(t *testing.T) {
 }
 
 func TestPrepareERC20TransferRejectsNonContract(t *testing.T) {
-	source := &fakeTransferRPC{balance: "0x100000", token: "0x2000", code: "0x", gas: "0xea60", gasPrice: "0x2"}
+	source := &fakeTransferRPC{balance: "0x100000", token: common.BigToHash(big.NewInt(8192)).Hex(), code: "0x", gas: "0xea60", gasPrice: "0x2"}
 	service := NewTransferService(source)
 	from := common.HexToAddress("0x1111111111111111111111111111111111111111")
 	to := common.HexToAddress("0x2222222222222222222222222222222222222222")

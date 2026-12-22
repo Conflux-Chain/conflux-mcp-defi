@@ -26,7 +26,7 @@ func (mcpApprovalRPC) Call(_ context.Context, _ int, method string, result any, 
 	case "eth_getCode":
 		*value = "0x6000"
 	case "eth_call":
-		*value = "0x2a"
+		*value = "0x" + strings.Repeat("00", 31) + "2a"
 	case "eth_estimateGas":
 		*value = "0x5208"
 	case "eth_gasPrice":

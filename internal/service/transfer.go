@@ -257,7 +257,7 @@ func erc20Balance(ctx context.Context, source infrarpc.Caller, chainID int, toke
 	if err := source.Call(ctx, chainID, "eth_call", &raw, call, "latest"); err != nil {
 		return nil, errors.New("cannot read ERC-20 balance")
 	}
-	return parseQuantity(raw, "ERC-20 balance")
+	return decodeERC20Uint256(raw, "balance")
 }
 
 var erc20ABI = func() abi.ABI {

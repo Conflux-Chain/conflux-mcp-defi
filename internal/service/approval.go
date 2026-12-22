@@ -159,9 +159,5 @@ func (s *ApprovalService) readERC20Allowance(ctx context.Context, chainID int, o
 	if err := s.source.Call(ctx, chainID, "eth_call", &raw, call, "latest"); err != nil {
 		return nil, errors.New("cannot read ERC-20 allowance")
 	}
-	allowance, err := parseQuantity(raw, "ERC-20 allowance")
-	if err != nil {
-		return nil, errors.New("cannot read ERC-20 allowance")
-	}
-	return allowance, nil
+	return decodeERC20Uint256(raw, "allowance")
 }
