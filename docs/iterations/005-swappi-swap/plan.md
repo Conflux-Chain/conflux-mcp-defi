@@ -89,10 +89,10 @@ func TestPairKey(t *testing.T) {
 
 ### 3. 询价与选路
 
-- [ ] 新增 `internal/infra/swappi/pricing_test.go`、`internal/service/swap_quote_test.go`。运行 `go test ./internal/infra/swappi ./internal/service -run 'Test(Swappi|QuoteSwap)' -count=1`。覆盖固定投入正推、固定产出逆推、极小金额、储备不足与整数边界。
-- [ ] 在 `internal/infra/swappi/pricing.go` 实现逐跳池公式和同区块 Router 复核。在 `internal/service/swap_quote.go` 定义 `SwapService`、报价输入和输出，基于任务 2 的快照执行[路径比较](design.md#路径比较)。区分无路径、流动性不足、RPC 失败与复核不符。
-- [ ] 验证两网最大路径数、首尾去重、同价选择、CFX 映射、白名单外代币和同名合约。覆盖价格影响恰好 15% 和相邻最小单位。高影响路径仍可最优，警告与其他风险共存。核对缓存全部命中及需补查时选路分别为 3、4 次 RPC。
-- [ ] 复跑测试，通过后提交 `feat: 支持 Swappi 单路径多跳询价`。
+- [x] 新增 `internal/infra/swappi/pricing_test.go`、`internal/service/swap_quote_test.go`。运行 `go test ./internal/infra/swappi ./internal/service -run 'Test(Swappi|QuoteSwap)' -count=1`。覆盖固定投入正推、固定产出逆推、极小金额、储备不足与整数边界。
+- [x] 在 `internal/infra/swappi/pricing.go` 实现逐跳池公式和同区块 Router 复核。在 `internal/service/swap_quote.go` 定义 `SwapService`、报价输入和输出，基于任务 2 的快照执行[路径比较](design.md#路径比较)。区分无路径、流动性不足、RPC 失败与复核不符。
+- [x] 验证两网最大路径数、首尾去重、同价选择、CFX 映射、白名单外代币和同名合约。覆盖价格影响恰好 15% 和相邻最小单位。高影响路径仍可最优，警告与其他风险共存。核对缓存全部命中及需补查时选路分别为 3、4 次 RPC。
+- [x] 复跑测试，通过后提交 `feat: 支持 Swappi 单路径多跳询价`。
 
 <details><summary>报价接口与双向池计算样例</summary>
 
