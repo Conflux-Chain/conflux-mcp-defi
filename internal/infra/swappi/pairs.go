@@ -195,3 +195,16 @@ func (c *Client) readPools(ctx context.Context, chainID int, d Deployment, hash 
 	}
 	return pairs, nil
 }
+
+// A reorg can undo deployment after discovery. Recheck affected addresses on
+// the next snapshot without evicting replacements from a concurrent refresh.
+func (c *Client) invalidatePairs(chainID int, factory common.Address, invalid []Pair) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, p := range invalid {
+		k := pairKey(chainID, factory, p.Token0, p.Token1)
+		if c.cache[k] == p.Address {
+			delete(c.cache, k)
+		}
+	}
+}

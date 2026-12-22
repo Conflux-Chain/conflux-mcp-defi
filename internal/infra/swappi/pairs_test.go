@@ -105,6 +105,35 @@ func TestSwappiFailedWarmupAllowsOnDemandRead(t *testing.T) {
 	r.check(t, "eth_getBlockByNumber", "pairs:15")
 }
 
+func TestSwappiRecheckCachedPairAfterReorg(t *testing.T) {
+	c, r := warm(t, 71)
+	first, err := c.Snapshot(t.Context(), 71, testIn, testOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := first.Reserves(testIn, testOut); !ok {
+		t.Fatal("missing initial direct pool")
+	}
+	r.check(t, "eth_getBlockByNumber", "pairs:9", "reserves:15")
+
+	r.block++
+	r.fault = "missing direct"
+	if _, err := c.Snapshot(t.Context(), 71, testIn, testOut); err == nil {
+		t.Fatal("accepted empty return data from orphaned contract")
+	}
+	r.check(t, "eth_getBlockByNumber", "reserves:15")
+
+	r.block++
+	next, err := c.Snapshot(t.Context(), 71, testOut, testIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.check(t, "eth_getBlockByNumber", "pairs:1", "reserves:14")
+	if _, _, ok := next.Reserves(testIn, testOut); ok || len(next.Pairs) != 14 {
+		t.Fatal("expected all other pools and no direct pool")
+	}
+}
+
 func TestSwappiFailedRefreshPreservesCache(t *testing.T) {
 	c, r := warm(t, 71)
 	r.fault = "truncated"
@@ -138,7 +167,11 @@ func TestSwappiBatchFailure(t *testing.T) {
 			if _, err := c.Snapshot(t.Context(), 71, testIn, testOut); err != nil {
 				t.Fatal(err)
 			}
-			r.check(t, "eth_getBlockByNumber", "pairs:9", "reserves:15")
+			missing := "pairs:9"
+			if fault == "short" || fault == "padding" || fault == "failed" {
+				missing = "pairs:10" // Recheck the pool with the invalid result too.
+			}
+			r.check(t, "eth_getBlockByNumber", missing, "reserves:15")
 		})
 	}
 }

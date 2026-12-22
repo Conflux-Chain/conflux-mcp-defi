@@ -69,11 +69,6 @@ func (c *Client) aggregate(ctx context.Context, chainID int, d Deployment, hash 
 	if err != nil || !bytes.Equal(raw, canonical) {
 		return nil, errors.New("malformed Swappi batch")
 	}
-	for _, result := range results {
-		if !result.Success {
-			return nil, errors.New("Swappi batch call failed")
-		}
-	}
 	return results, nil
 }
 
@@ -93,7 +88,7 @@ func (c *Client) getPairs(ctx context.Context, chainID int, d Deployment, hash c
 	found := make(map[poolKey]common.Address, len(keys))
 	for i, r := range results {
 		addr := common.BytesToAddress(r.ReturnData)
-		if len(r.ReturnData) != 32 || common.BytesToHash(r.ReturnData) != common.BytesToHash(addr[:]) {
+		if !r.Success || len(r.ReturnData) != 32 || common.BytesToHash(r.ReturnData) != common.BytesToHash(addr[:]) {
 			return nil, errors.New("invalid Swappi pair address")
 		}
 		if addr != (common.Address{}) {
@@ -112,20 +107,28 @@ func (c *Client) getReserves(ctx context.Context, chainID int, d Deployment, has
 	if err != nil {
 		return err
 	}
+	var invalid []Pair
 	for i, r := range results {
-		p := &pairs[i]
-		if len(r.ReturnData) != 96 {
-			return errors.New("invalid Swappi reserve data")
-		}
-		values, err := viewABI.Unpack("getReserves", r.ReturnData)
-		if err != nil {
-			return errors.New("invalid Swappi reserve data")
-		}
-		p.Reserve0, p.Reserve1 = values[0].(*big.Int), values[1].(*big.Int)
-		// go-ethereum decodes uint112 as an unconstrained *big.Int.
-		if p.Reserve0.BitLen() > 112 || p.Reserve1.BitLen() > 112 {
-			return errors.New("invalid Swappi reserves")
+		if !r.Success || !pairs[i].decodeReserves(r.ReturnData) {
+			invalid = append(invalid, pairs[i])
 		}
 	}
+	if len(invalid) != 0 {
+		c.invalidatePairs(chainID, d.Factory, invalid)
+		return errors.New("invalid Swappi reserve data")
+	}
 	return nil
+}
+
+func (p *Pair) decodeReserves(data []byte) bool {
+	if len(data) != 96 {
+		return false
+	}
+	values, err := viewABI.Unpack("getReserves", data)
+	if err != nil {
+		return false
+	}
+	p.Reserve0, p.Reserve1 = values[0].(*big.Int), values[1].(*big.Int)
+	// go-ethereum decodes uint112 as an unconstrained *big.Int.
+	return p.Reserve0.BitLen() <= 112 && p.Reserve1.BitLen() <= 112
 }

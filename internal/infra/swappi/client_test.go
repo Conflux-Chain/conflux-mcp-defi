@@ -158,6 +158,10 @@ func (r *rpcFixture) aggregate(id int, d Deployment, data []byte, result any) er
 			if r.fault != "empty" {
 				value[31], value[63] = byte(10+r.block), 20
 			}
+			// CALL to a no-longer-deployed contract succeeds with zero return bytes.
+			if r.fault == "missing direct" && c.Target == fixtureAddress(id, testOut, testIn) {
+				value = nil
+			}
 		default:
 			return fmt.Errorf("unexpected subcall %s: %x", c.Target, c.CallData)
 		}
