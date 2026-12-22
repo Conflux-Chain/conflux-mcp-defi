@@ -172,10 +172,10 @@ func TestSwapRejectsMissingAmount(t *testing.T) {
 
 ### 6. 两网验收与 PR
 
-- [ ] 新增 `cmd/defi-mcp/swap_integration_test.go`、`transaction_integration_test.go`，使用 `integration` 构建标签。按 `internal/service/approval_integration_test.go` 的方式限定只读 RPC，逐网核验 `eth_chainId`。通过标准 MCP 客户端访问实际 HTTP 入口。
-- [ ] 两网分别核对固定投入与固定产出、三种兑换方向、直兑与中转。按返回的区块哈希独立调用 Router，比对路径上每跳金额。用公开地址验证余额、授权与估算，只解码钱包请求。
-- [ ] 用已有转账、授权、兑换和其他合约交易核对收据、标准日志和 Trace，包含失败交易和退款。对照 `gasFee` 与发起地址净额。记录网络、区块或交易哈希、命令和结果。缺少样本或节点能力时标明未验证范围及影响。
-- [ ] 执行以下命令。`gofmt` 和模块检查应无输出，静态检查、回归和构建均应通过。单独检查集成测试的跳过项。
+- [x] 新增 `cmd/defi-mcp/swap_integration_test.go`、`transaction_integration_test.go`，使用 `integration` 构建标签。按 `internal/service/approval_integration_test.go` 的方式限定只读 RPC，逐网核验 `eth_chainId`。通过标准 MCP 客户端访问实际 HTTP 入口。
+- [x] 两网分别核对固定投入与固定产出、三种兑换方向、直兑与中转。按返回的区块哈希独立调用 Router，比对路径上每跳金额。用公开地址验证余额、授权与估算，只解码钱包请求。
+- [x] 用已有转账、授权、兑换和其他合约交易核对收据、标准日志和 Trace，包含失败交易和退款。对照 `gasFee` 与发起地址净额。记录网络、区块或交易哈希、命令和结果。缺少样本或节点能力时标明未验证范围及影响。
+- [x] 执行以下命令。`gofmt` 和模块检查应无输出，静态检查、回归和构建均应通过。单独检查集成测试的跳过项。
 
 ```sh
 gofmt -l .
@@ -187,6 +187,6 @@ go test -tags=integration -count=1 -v ./...
 git diff --check
 ```
 
-- [ ] 同步 `README.md` 功能表，保持现有快速启动和测试入口精简。提交 `test: 补充两网兑换与交易核验的只读验收`。对照 Spec 和安全红线自审整个分支。
+- [x] 同步 `README.md` 功能表，保持现有快速启动和测试入口精简。提交 `test: 补充两网兑换与交易核验的只读验收`。对照 Spec 和安全红线自审整个分支。
 - [ ] 从 `codex/005-swappi-swap` 向 `main` 创建一个草稿 PR，按[验收记录](../../standards/workflow.md#验收记录)逐项列出模拟和真实网络证据。完成独立评审和 CI，修复问题并复验，提交用户评审。
 - [ ] 用户批准 PR 和验收结果且[合并门禁](../../standards/workflow.md#合并门禁)全部满足后，再 squash 合并。保留 GitHub 默认标题中的 PR 链接，按 `(#13)` 的格式使用本次实际编号。核对 `main` 提交标题后按流程清理分支。
