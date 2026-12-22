@@ -8,11 +8,13 @@
 
 | 模块 | 已支持 | 规划中 |
 |---|---|---|
-| 资产管理 | 钱包余额及 USDT 估值、[Token 白名单](docs/iterations/001-token-whitelist/whitelist.md)、ERC-20 授权查询与准备 | DeFi 协议资产汇总 |
+| 资产管理 | CFX 和 ERC-20 余额及 USDT 估值、[Token 白名单](docs/iterations/001-token-whitelist/whitelist.md)、ERC-20 授权查询与准备 | DeFi 协议资产汇总 |
 | 转账 | 准备 CFX 转账（含全部转出）和 ERC-20 转账 | — |
 | 交易查询 | 单笔交易执行状态、确认数、`safe` 和 `finalized` 状态 | 实际收付、网络费 |
 | DEX | — | 询价、比价、兑换 |
 | PoS Pool | — | 质押查询、质押、解除质押、提取本金、领取收益 |
+
+钱包余额来自 ConfluxScan 索引，可能滞后或遗漏。
 
 ## 本地运行
 
@@ -37,11 +39,11 @@ go run ./cmd/defi-mcp
 
 | 测试场景 | 命令 |
 |---|---|
-| 本地回归 | `go test ./...` |
-| 全量回归及数据竞争检测 | `go test -race -count=1 ./...` |
+| 默认回归 | `go test ./...` |
+| 默认回归及数据竞争检测 | `go test -race -count=1 ./...` |
 | 主网及测试网只读集成测试 | `go test -tags=integration -count=1 -v ./...` |
 
-[CI](.github/workflows/ci.yml) 自动检查格式和模块一致性，执行静态分析、全量回归及构建。
+[CI](.github/workflows/ci.yml) 检查格式和模块一致性，执行静态分析、默认测试（含数据竞争检测）及构建。
 
 ## 项目文档
 
