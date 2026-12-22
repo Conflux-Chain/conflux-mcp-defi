@@ -70,31 +70,51 @@ var transferEvent = crypto.Keccak256Hash([]byte("Transfer(address,address,uint25
 
 type TokenTransfer struct {
 	Token, From, To common.Address
-	Amount          *big.Int
+	Amount          *big.Int // nil if the log index is malformed or repeated
+	logIndex        *hexutil.Uint64
 }
 
 // TokenTransfers decodes only standard ERC-20 logs. ERC-721 indexes the third argument.
 func (r *Receipt) TokenTransfers() []TokenTransfer {
 	var transfers []TokenTransfer
+	indexCounts := make(map[hexutil.Uint64]int)
 	for _, raw := range r.Logs {
 		var log struct {
 			Address                    common.Address
 			Topics                     []common.Hash
 			Data                       hexutil.Bytes
+			LogIndex                   json.RawMessage
 			Removed                    bool
 			TransactionHash, BlockHash *common.Hash
 		}
 		if json.Unmarshal(raw, &log) != nil || log.Removed || log.Address == (common.Address{}) ||
 			(log.TransactionHash != nil && *log.TransactionHash != r.TransactionHash) ||
-			(log.BlockHash != nil && *log.BlockHash != r.BlockHash) ||
-			len(log.Topics) != 3 || log.Topics[0] != transferEvent || len(log.Data) != 32 {
+			(log.BlockHash != nil && *log.BlockHash != r.BlockHash) {
+			continue
+		}
+		// A log index identifies one event, even across different contracts and event types.
+		var index *hexutil.Uint64
+		validIndex := len(log.LogIndex) == 0 || json.Unmarshal(log.LogIndex, &index) == nil
+		if validIndex && index != nil {
+			indexCounts[*index]++
+		}
+		if len(log.Topics) != 3 || log.Topics[0] != transferEvent || len(log.Data) != 32 {
 			continue
 		}
 		from, to := common.BytesToAddress(log.Topics[1][:]), common.BytesToAddress(log.Topics[2][:])
 		if common.BytesToHash(from[:]) != log.Topics[1] || common.BytesToHash(to[:]) != log.Topics[2] {
 			continue
 		}
-		transfers = append(transfers, TokenTransfer{Token: log.Address, From: from, To: to, Amount: new(big.Int).SetBytes(log.Data)})
+		transfer := TokenTransfer{Token: log.Address, From: from, To: to, logIndex: index}
+		if validIndex {
+			transfer.Amount = new(big.Int).SetBytes(log.Data)
+		}
+		transfers = append(transfers, transfer)
+	}
+	for i, transfer := range transfers {
+		if transfer.logIndex != nil && indexCounts[*transfer.logIndex] > 1 {
+			transfers[i].Amount = nil
+		}
 	}
 	return transfers
 }

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -201,6 +202,59 @@ func (r *mcpSwapRPC) aggregate(data []byte) ([]byte, error) {
 	return r.batch.Outputs.Pack(results)
 }
 
+type deadlineRPC struct {
+	*mcpSwapRPC
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (r *deadlineRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
+	deadline, _ := ctx.Deadline()
+	r.mu.Lock()
+	r.deadlines = append(r.deadlines, deadline)
+	r.mu.Unlock()
+	if id == 71 {
+		return mcpStatusRPC{}.Call(ctx, id, method, result, args...)
+	}
+	return r.mcpSwapRPC.Call(ctx, id, method, result, args...)
+}
+
+func TestSwapAndStatusRPCDeadlines(t *testing.T) {
+	rpc := &deadlineRPC{mcpSwapRPC: newMCPSwapRPC(t)}
+	client := swappi.NewClient(rpc)
+	if err := client.Refresh(t.Context(), 1030); err != nil {
+		t.Fatal(err)
+	}
+	session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, nil, nil,
+		service.NewSwapService(client, rpc), service.NewTransactionService(rpc)))
+	defer cleanup()
+	call := func(name string, args any) map[string]any {
+		t.Helper()
+		rpc.mu.Lock()
+		rpc.deadlines = nil
+		rpc.mu.Unlock()
+		writeDeadline := time.Now().Add(30 * time.Second)
+		got := callMCPTool(t, ctx, session, name, args)
+		rpc.mu.Lock()
+		defer rpc.mu.Unlock()
+		// All reads share one budget, shorter than the HTTP server's write timeout.
+		if len(rpc.deadlines) < 2 || rpc.deadlines[0].IsZero() || !rpc.deadlines[0].Before(writeDeadline) {
+			t.Errorf("%s missing bounded RPC deadline: %v", name, rpc.deadlines)
+			return got
+		}
+		for _, deadline := range rpc.deadlines {
+			if deadline.IsZero() || deadline.After(rpc.deadlines[0]) {
+				t.Errorf("%s renewed RPC budget: %v", name, rpc.deadlines)
+				break
+			}
+		}
+		return got
+	}
+	quoted := call("quote_swap", map[string]any{"chainId": 1030, "tokenIn": "CFX", "tokenOut": swapUSDT, "amountOut": "100"})
+	call("prepare_swap", map[string]any{"chainId": 1030, "from": swapOwner, "quote": quoted["quote"], "slippageBps": 50})
+	call("get_transaction_status", map[string]any{"chainId": 71, "txHash": common.HexToHash("0x1").Hex()})
+}
+
 func TestSwapAndStatusToolSchemas(t *testing.T) {
 	session, ctx, cleanup := swapMCPClient(t)
 	defer cleanup()
@@ -234,7 +288,8 @@ func TestSwapAndStatusToolSchemas(t *testing.T) {
 				t.Errorf("%q must require %q", tc.name, key)
 			}
 		}
-		if id := input.Properties["chainId"]; id == nil || id.Type != "integer" || len(id.Enum) != 2 {
+		if id := input.Properties["chainId"]; id == nil || id.Type != "integer" || len(id.Enum) != 2 ||
+			!slices.Contains(id.Enum, 1030.0) || !slices.Contains(id.Enum, 71.0) {
 			t.Errorf("unexpected chainId schema for %q: %+v", tc.name, id)
 		}
 		if tc.name == "prepare_swap" {

@@ -66,6 +66,60 @@ func TestAssetChangesTokenNetByContract(t *testing.T) {
 	}
 }
 
+func TestAssetChangesLogIndex(t *testing.T) {
+	a, b, c := common.HexToAddress("0x03"), common.HexToAddress("0x04"), common.HexToAddress("0x05")
+	indexed := func(token, from, to common.Address, index string) map[string]any {
+		log := transferLog(token, from, to, "0x7")
+		log["logIndex"] = index
+		return log
+	}
+	credit := indexed(a, statusTarget, statusSender, "0x0")
+	unindexed := transferLog(a, statusTarget, statusSender, "0x7")
+	unrelated := indexed(b, statusTarget, c, "0x0")
+	otherEvent := map[string]any{"logIndex": "0x0", "address": b, "topics": []common.Hash{}}
+	for _, tc := range []struct {
+		name string
+		logs []any
+		want []string // JSON amounts for a, then b if present.
+	}{
+		{"duplicate", []any{credit, credit}, []string{"null"}},
+		{"opposite directions", []any{credit, indexed(a, statusSender, statusTarget, "0x0")}, []string{"null"}},
+		{"conflicting tokens", []any{unindexed, credit, indexed(b, statusSender, statusTarget, "0x0"), unindexed}, []string{"null", "null"}},
+		{"unrelated transfer", []any{unrelated, credit}, []string{"null"}},
+		{"unrelated duplicates", []any{unrelated, unrelated, unindexed}, []string{`"7"`}},
+		{"other event", []any{credit, otherEvent}, []string{"null"}},
+		{"invalid index", []any{indexed(a, statusTarget, statusSender, "bad")}, []string{"null"}},
+		{"distinct indexes", []any{credit, indexed(a, statusTarget, statusSender, "0x1")}, []string{`"14"`}},
+		{"missing indexes", []any{unindexed, unindexed}, []string{`"14"`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			receipt, tx := statusReceipt("0x1"), statusTransaction()
+			receipt["logs"] = append(tc.logs, indexed(c, statusSender, statusTarget, "0x2"))
+			tx["value"] = "0x5"
+			fields := statusJSON(t, statusRPC(t, receipt, tx, []any{rootCall("0x5", 0)}))
+			var changes []struct {
+				Address, Reason string
+				Amount          json.RawMessage
+			}
+			if err := json.Unmarshal(fields["assetChanges"], &changes); err != nil || len(changes) != len(tc.want)+2 ||
+				string(fields["networkFee"]) != `"42"` || string(fields["status"]) != `"executed"` || fields["erc20ChangesUnknownReason"] != nil {
+				t.Fatalf("unexpected status: %s", fields)
+			}
+			want := map[string]string{"native": `"-5"`, a.Hex(): tc.want[0], c.Hex(): `"-7"`}
+			if len(tc.want) == 2 {
+				want[b.Hex()] = tc.want[1]
+			}
+			for _, change := range changes {
+				amount, ok := want[change.Address]
+				if !ok || string(change.Amount) != amount || (change.Reason != "") != (amount == "null") {
+					t.Fatalf("want %s for %s, got %s", amount, change.Address, fields["assetChanges"])
+				}
+				delete(want, change.Address)
+			}
+		})
+	}
+}
+
 func TestAssetChangesIgnoreNonstandardEventsAndSelfTransfers(t *testing.T) {
 	token := common.HexToAddress("0x03")
 	transfer := func() map[string]any { return transferLog(token, statusSender, statusTarget, "0x1") }

@@ -3,12 +3,16 @@ package mcp
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
 )
+
+// Leave room for the MCP response before the HTTP server's 30-second write timeout.
+const toolRPCTimeout = 25 * time.Second
 
 func NewHandler(assetServices ...*service.AssetService) http.Handler {
 	var assetService *service.AssetService

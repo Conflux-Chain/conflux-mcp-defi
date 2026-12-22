@@ -53,6 +53,7 @@ type swapAccountRPC struct {
 	owner                   common.Address
 	token                   string
 	cfx, balance, allowance int64
+	gasPrice                uint64
 	calls                   []string
 	fault                   string
 	erc20Result             map[string]string
@@ -111,7 +112,7 @@ func (p *swapAccountRPC) Call(_ context.Context, id int, method string, result a
 		if p.cancelAfterEstimate != nil {
 			p.cancelAfterEstimate()
 		}
-		raw = "0x2"
+		raw = hexutil.EncodeUint64(p.gasPrice)
 	default:
 		return errors.New("unexpected method")
 	}
@@ -143,7 +144,7 @@ func prepareFixture(t *testing.T, id int, nativeIn, nativeOut, exactIn bool) (*S
 	r.pool(a, b, 1000, 2000)
 	r.amounts = []int64{100, 181}
 	s := r.service(t)
-	p := &swapAccountRPC{r: r, owner: common.HexToAddress("0xaabb"), token: a.Hex(), cfx: 50501, balance: 1000, allowance: 1000}
+	p := &swapAccountRPC{r: r, owner: common.HexToAddress("0xaabb"), token: a.Hex(), cfx: 50501, balance: 1000, allowance: 1000, gasPrice: 2}
 	s.source = p
 	result, err := s.QuoteSwap(t.Context(), req)
 	if err != nil {
@@ -422,6 +423,8 @@ func TestPrepareSwapFailures(t *testing.T) {
 		{"native read", true, func(p *swapAccountRPC) { p.fault = "eth_getBalance" }, "balance"},
 		{"estimate", false, func(p *swapAccountRPC) { p.fault = "eth_estimateGas" }, "estimate"},
 		{"gas price", true, func(p *swapAccountRPC) { p.fault = "eth_gasPrice" }, "gas price"},
+		{"zero gas price with only native value", true, func(p *swapAccountRPC) { p.gasPrice, p.cfx = 0, 101 }, "gas price"},
+		{"zero gas price with no CFX for token swap", false, func(p *swapAccountRPC) { p.gasPrice, p.cfx = 0, 0 }, "gas price"},
 		{"expired", true, func(p *swapAccountRPC) { p.r.timestamp -= 1801 }, "expired"},
 		{"overflow", true, func(p *swapAccountRPC) { p.r.timestamp = ^uint64(0) }, "deadline"},
 		{"recheck", true, func(p *swapAccountRPC) { p.r.fault = "rpc" }, "cannot read"},

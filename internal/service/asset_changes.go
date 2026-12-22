@@ -44,19 +44,36 @@ func (s *TransactionService) assetChanges(ctx context.Context, chainID int, rece
 	}
 	nets := make(map[common.Address]*big.Int)
 	for _, transfer := range receipt.TokenTransfers() {
-		if nets[transfer.Token] == nil {
-			nets[transfer.Token] = new(big.Int)
+		if transfer.From != *receipt.From && transfer.To != *receipt.From {
+			continue
 		}
-		addTransfer(nets[transfer.Token], *receipt.From, transfer.From, transfer.To, transfer.Amount)
+		if transfer.Amount == nil {
+			// An ambiguous event invalidates the whole token total, including a net zero.
+			nets[transfer.Token] = nil
+			continue
+		}
+		net, seen := nets[transfer.Token]
+		if !seen {
+			net = new(big.Int)
+			nets[transfer.Token] = net
+		}
+		if net != nil {
+			addTransfer(net, *receipt.From, transfer.From, transfer.To, transfer.Amount)
+		}
 	}
 	firstToken := len(changes)
 	tokens, _ := ListWhitelistedTokens(chainID)
 	for contract, net := range nets {
-		if net.Sign() == 0 {
+		if net != nil && net.Sign() == 0 {
 			continue
 		}
-		amount := net.String()
-		change := AssetChange{Kind: "ERC20", Address: contract.Hex(), Amount: &amount}
+		change := AssetChange{Kind: "ERC20", Address: contract.Hex()}
+		if net == nil {
+			change.Reason = "invalid_log_index"
+		} else {
+			amount := net.String()
+			change.Amount = &amount
+		}
 		for _, token := range tokens {
 			if strings.EqualFold(token.Address, change.Address) {
 				change.Name, change.Symbol, change.Decimals = token.Name, token.Symbol, &token.Decimals

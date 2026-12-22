@@ -29,6 +29,8 @@ func registerTransactionStatusTool(server *mcp.Server, transactions transactionS
 		InputSchema: schema,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in transactionStatusInput) (*mcp.CallToolResult, service.TransactionStatus, error) {
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		return serviceResult(transactions.GetTransactionStatus(ctx, in.ChainID, common.HexToHash(in.TxHash)))
 	})
 }

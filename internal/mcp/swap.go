@@ -67,6 +67,8 @@ func registerSwapTools(server *mcp.Server, swaps *service.SwapService) {
 		if err != nil {
 			return nil, service.SwapQuoteResult{}, err
 		}
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		return serviceResult(swaps.QuoteSwap(ctx, request))
 	})
 
@@ -85,6 +87,8 @@ func registerSwapTools(server *mcp.Server, swaps *service.SwapService) {
 		if err != nil {
 			return nil, service.SwapPreparation{}, err
 		}
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		return serviceResult(swaps.PrepareSwap(ctx, in.ChainID, from, in.Quote, in.SlippageBps))
 	})
 }

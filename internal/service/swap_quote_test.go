@@ -261,19 +261,22 @@ func TestQuoteSwapThreeHopsBestDespiteHighImpact(t *testing.T) {
 	s := r.service(t)
 	for _, exactIn := range []bool{true, false} {
 		req := SwapQuoteRequest{ChainID: 71, TokenIn: a.Hex(), TokenOut: b.Hex()}
-		want, asset, difference := "466", b.Hex(), "334"
+		want, asset := "466", b.Hex()
+		theory, difference := "receive 466 versus 800 at", "shortfall is 334."
 		if exactIn {
 			req.AmountIn = big.NewInt(100)
 		} else {
 			req.AmountOut = big.NewInt(466)
-			want, asset, difference = "100", a.Hex(), "42"
+			want, asset = "100", a.Hex()
+			// The theoretical payment is 466/8 and the extra payment is 334/8.
+			theory, difference = "pay 100 versus between 58 and 59 at", "extra payment is between 41 and 42."
 		}
 		got, err := s.QuoteSwap(t.Context(), req)
 		if err != nil || got.Quote.QuotedAmount != want || !slices.Equal(got.Quote.Path, []string{a.Hex(), c.Hex(), d.Hex(), b.Hex()}) ||
 			got.PriceImpactPercent != "41.7500" || len(got.Warnings) != 3 || got.Warnings[2].Type != "high_price_impact" {
 			t.Fatalf("quote=%+v err=%v", got, err)
 		}
-		for _, part := range []string{asset, difference, "41.7500%", "slippage", "smaller"} {
+		for _, part := range []string{asset, theory, difference, "41.7500%", "slippage", "smaller"} {
 			if !strings.Contains(got.Warnings[2].Message, part) {
 				t.Fatalf("missing %q in %v", part, got.Warnings)
 			}
@@ -361,8 +364,12 @@ func TestQuoteSwapImpactBelowOneUnit(t *testing.T) {
 	} {
 		got, err := s.QuoteSwap(t.Context(), req)
 		// Theoretical receipt 3/2 or payment 2/3. Both differences are positive and under one unit.
+		theory, difference := "receive 1 versus between 1 and 2 at", "shortfall is less than 1."
+		if req.AmountOut != nil {
+			theory, difference = "pay 1 versus less than 1 at", "extra payment is less than 1."
+		}
 		if err != nil || len(got.Warnings) != 1 || got.PriceImpactPercent != "33.3333" ||
-			!strings.Contains(got.Warnings[0].Message, "less than 1") {
+			!strings.Contains(got.Warnings[0].Message, theory) || !strings.Contains(got.Warnings[0].Message, difference) {
 			t.Fatalf("quote=%+v err=%v", got, err)
 		}
 	}

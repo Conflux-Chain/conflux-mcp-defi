@@ -267,7 +267,10 @@ func (s *SwapService) checkSwapFee(ctx context.Context, chainID int, tx evmTrans
 	if err != nil {
 		return nil, err
 	}
-	if gas.Sign() == 0 || gas.BitLen() > 256 || price.BitLen() > 256 || fee.BitLen() > 256 {
+	if price.Sign() <= 0 || price.BitLen() > 256 {
+		return nil, errors.New("invalid Swappi gas price")
+	}
+	if gas.Sign() == 0 || gas.BitLen() > 256 || fee.BitLen() > 256 {
 		return nil, errors.New("invalid Swappi gas estimate")
 	}
 	required := new(big.Int).Add(value, fee)
