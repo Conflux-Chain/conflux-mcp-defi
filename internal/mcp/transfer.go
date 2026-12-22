@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"math/big"
 	"strings"
@@ -17,7 +16,6 @@ import (
 const (
 	prepareCFXTransferTool   = "prepare_cfx_transfer"
 	prepareERC20TransferTool = "prepare_erc20_transfer"
-	transactionStatusTool    = "get_transaction_status"
 )
 
 type cfxTransferInput struct {
@@ -35,18 +33,12 @@ type erc20TransferInput struct {
 	Amount  string `json:"amount" jsonschema:"Decimal integer string in the minimum unit"`
 }
 
-type transactionStatusInput struct {
-	ChainID int    `json:"chainId" jsonschema:"Conflux eSpace mainnet (1030) or testnet (71)"`
-	TxHash  string `json:"txHash" jsonschema:"32-byte transaction hash with 0x prefix"`
-}
-
 func registerTransferTools(server *mcp.Server, transferService *service.TransferService) {
 	if transferService == nil {
 		return
 	}
 	registerCFXTransferTool(server, transferService)
 	registerERC20TransferTool(server, transferService)
-	registerTransactionStatusTool(server, transferService)
 }
 
 func registerCFXTransferTool(server *mcp.Server, transferService *service.TransferService) {
@@ -75,20 +67,6 @@ func registerERC20TransferTool(server *mcp.Server, transferService *service.Tran
 		InputSchema: schema,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, prepareERC20Transfer(transferService))
-}
-
-func registerTransactionStatusTool(server *mcp.Server, transferService *service.TransferService) {
-	schema, err := jsonschema.For[transactionStatusInput](nil)
-	if err != nil {
-		panic(err)
-	}
-	schema.Properties["chainId"].Enum = []any{service.MainnetChainID, service.TestnetChainID}
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        transactionStatusTool,
-		Description: "Get the status of one transaction on Conflux eSpace. Pass chainId 1030 or 71 and a transaction hash. The result distinguishes not_found, pending, executed and failed and includes confirmations, safe and finalized information when available.",
-		InputSchema: schema,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, getTransactionStatus(transferService))
 }
 
 func prepareCFXTransfer(transferService *service.TransferService) func(context.Context, *mcp.CallToolRequest, cfxTransferInput) (*mcp.CallToolResult, service.TransferPreparation, error) {
@@ -135,20 +113,6 @@ func prepareERC20Transfer(transferService *service.TransferService) func(context
 	}
 }
 
-func getTransactionStatus(transferService *service.TransferService) func(context.Context, *mcp.CallToolRequest, transactionStatusInput) (*mcp.CallToolResult, service.TransactionStatus, error) {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in transactionStatusInput) (*mcp.CallToolResult, service.TransactionStatus, error) {
-		if transferService == nil {
-			return nil, service.TransactionStatus{}, errors.New("transfer service unavailable")
-		}
-		hash, err := parseTransactionHash(in.TxHash)
-		if err != nil {
-			return nil, service.TransactionStatus{}, err
-		}
-		output, err := transferService.GetTransactionStatus(ctx, in.ChainID, hash)
-		return nil, output, err
-	}
-}
-
 func parseTransferAddresses(from, to string) (common.Address, common.Address, error) {
 	fromAddress, err := parseEVMAddress(from)
 	if err != nil {
@@ -187,16 +151,6 @@ func parseAmount(value string, allowAll bool) (*big.Int, error) {
 	return amount, nil
 }
 
-func parseTransactionHash(value string) (common.Hash, error) {
-	if !strings.HasPrefix(value, "0x") || len(value) != 66 {
-		return common.Hash{}, errors.New("invalid transaction hash")
-	}
-	if _, err := hex.DecodeString(value[2:]); err != nil {
-		return common.Hash{}, errors.New("invalid transaction hash")
-	}
-	return common.HexToHash(value), nil
-}
-
 func transferErrors(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, req)
@@ -205,7 +159,7 @@ func transferErrors(next mcp.MethodHandler) mcp.MethodHandler {
 			return result, err
 		}
 		switch call.Params.Name {
-		case prepareCFXTransferTool, prepareERC20TransferTool, transactionStatusTool, getERC20AllowanceTool, prepareERC20ApprovalTool:
+		case prepareCFXTransferTool, prepareERC20TransferTool, getERC20AllowanceTool, prepareERC20ApprovalTool:
 		default:
 			return result, err
 		}

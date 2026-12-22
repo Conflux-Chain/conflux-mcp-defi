@@ -6,6 +6,7 @@ import (
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
@@ -67,6 +68,15 @@ func nativeBalance(
 		return nil, errors.New("cannot read CFX balance")
 	}
 	return parseQuantity(raw, "CFX balance")
+}
+
+// ERC-20 balanceOf and allowance return exactly one ABI word, even for zero.
+func decodeERC20Uint256(raw, field string) (*big.Int, error) {
+	var word [32]byte
+	if err := hexutil.UnmarshalFixedText("uint256", []byte(raw), word[:]); err != nil {
+		return nil, errors.New("cannot read ERC-20 " + field)
+	}
+	return new(big.Int).SetBytes(word[:]), nil
 }
 
 func parseQuantity(raw, name string) (*big.Int, error) {

@@ -14,6 +14,7 @@ import (
 
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/swappi"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/mcp"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
 )
@@ -36,9 +37,16 @@ func main() {
 		log.Fatal(err)
 	}
 	defer rpcClient.Close()
-	transferService := service.NewTransferService(rpcClient)
-	approvalService := service.NewApprovalService(rpcClient)
-	if err := serve(ctx, listener, newHandlerWithTransferAndApproval(assetService, transferService, approvalService)); err != nil {
+	c := swappi.NewClient(rpcClient)
+	// Each network warms independently and retries failed verification within
+	// a minute. Quotes still read fresh reserves and discover missing pairs.
+	const refreshInterval = time.Minute
+	for _, id := range []int{service.MainnetChainID, service.TestnetChainID} {
+		go c.RunRefresh(ctx, id, refreshInterval)
+	}
+	handler := newHandlerWithServices(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
+		service.NewSwapService(c, rpcClient), service.NewTransactionService(rpcClient))
+	if err := serve(ctx, listener, handler); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -56,8 +64,12 @@ func newHandlerWithTransfer(assetService *service.AssetService, transferService 
 }
 
 func newHandlerWithTransferAndApproval(assetService *service.AssetService, transferService *service.TransferService, approvalService *service.ApprovalService) http.Handler {
+	return newHandlerWithServices(assetService, transferService, approvalService, nil, nil)
+}
+
+func newHandlerWithServices(assets *service.AssetService, transfers *service.TransferService, approvals *service.ApprovalService, swaps *service.SwapService, transactions *service.TransactionService) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandlerWithTransferAndApproval(assetService, transferService, approvalService), 1<<20))
+	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandlerWithServices(assets, transfers, approvals, swaps, transactions), 1<<20))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "OK")
