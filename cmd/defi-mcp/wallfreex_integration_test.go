@@ -79,11 +79,8 @@ func TestWallFreeXReadOnlyIntegration(t *testing.T) {
 							}
 							t.Logf("approval block=%s spender=%s current=%s required=%s", p.BlockNumber, p.ApprovalArgs.Spender, p.CurrentAllowance, p.RequiredAllowance)
 						} else {
-							d, _ := wallfreex.DeploymentFor(r.id)
-							if p.Status != "ready" || p.WalletRequest == nil || p.WalletRequest.Params[0].To != d.Router.Hex() || p.FeeEstimate == nil {
-								t.Fatal(p)
-							}
-							t.Logf("preview block=%s router=%s max=%s min=%s value=%s gas=%s", p.BlockNumber, d.Router, p.AmountInMax, p.AmountOutMin, p.WalletRequest.Params[0].Value, p.FeeEstimate.Gas)
+							checkWallPreview(t, p)
+							t.Logf("preview block=%s router=%s max=%s min=%s value=%s gas=%s", p.BlockNumber, p.WalletRequest.Params[0].To, p.AmountInMax, p.AmountOutMin, p.WalletRequest.Params[0].Value, p.FeeEstimate.Gas)
 						}
 					}
 					if pair.in == "CFX" {

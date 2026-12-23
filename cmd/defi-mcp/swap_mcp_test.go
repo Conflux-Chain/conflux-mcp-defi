@@ -56,11 +56,13 @@ const (
 // Simulate one mainnet WCFX/USDT pool. State changes only when the test
 // explicitly advances it, never when the approval is prepared.
 type mcpSwapRPC struct {
-	d        swappi.Deployment
-	batch    abi.Method
-	calls    atomic.Int32
-	approved atomic.Bool
-	fault    string
+	d               swappi.Deployment
+	batch           abi.Method
+	calls           atomic.Int32
+	approved        atomic.Bool
+	approvedSpender atomic.Pointer[common.Address]
+	funds           int64
+	fault           string
 }
 
 func newMCPSwapRPC(t *testing.T) *mcpSwapRPC {
@@ -137,7 +139,7 @@ func (r *mcpSwapRPC) Call(_ context.Context, id int, method string, result any, 
 		case "0x1f00ca74":
 			raw = fmt.Sprintf("0x%064x%064x%064x%064x", 32, 2, 223, 100)
 		case "0x70a08231":
-			raw = fmt.Sprintf("0x%064x", 1000)
+			raw = fmt.Sprintf("0x%064x", max(1000, r.funds))
 			if r.fault == "balance" {
 				raw = fmt.Sprintf("0x%064x", 999)
 			}
@@ -146,8 +148,9 @@ func (r *mcpSwapRPC) Call(_ context.Context, id int, method string, result any, 
 				return errors.New("sensitive allowance error")
 			}
 			raw = fmt.Sprintf("0x%064x", 42)
-			if r.approved.Load() {
-				raw = fmt.Sprintf("0x%064x", 1000)
+			granted := r.approvedSpender.Load()
+			if r.approved.Load() || granted != nil && strings.HasSuffix(tx.Data, fmt.Sprintf("%064x", granted.Big())) {
+				raw = fmt.Sprintf("0x%064x", max(1000, r.funds))
 			}
 		default:
 			return errors.New("unrecognized eth_call")
