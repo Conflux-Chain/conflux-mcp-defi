@@ -372,10 +372,10 @@ func TestSwapRejectsAllBeforeRPC(t *testing.T) {
 
 ### 8. 两网验收与 PR
 
-- [ ] 新增 `cmd/defi-mcp/wallfreex_integration_test.go`，扩展 `swap_integration_test.go`、`transaction_integration_test.go`。复用 `bothNetworks` 和 `readOnlyRPC` 限定只读方法。用 `liveTool[service.SwapQuotes]` 及 `liveTool[service.SwapPreparation]` 经 Streamable HTTP 验证。
-- [ ] 两网各测两家 DEX × 两种金额方式 × 三种兑换方向，再测 `all`。独立读取同一哈希的 Swappi Router、WallFreeX Factory、Quoter 和池价。核实部署、分配及收付，记录平台、网络、区块、路径、金额和命令。
-- [ ] 分开记录真实 Routing API、模拟 API 故障配真实 RPC、纯模拟三类证据。使用公开账户只读检查余额、授权、费用和钱包请求。用历史交易核验实际收付，记录交易哈希。无样本、节点不支持或测试跳过时标明未验证范围与影响。
-- [ ] 执行下列检查。格式和差异检查应无输出，其余命令应成功。逐项核对集成测试日志中的跳过记录。
+- [x] 新增 `cmd/defi-mcp/wallfreex_integration_test.go`，扩展 `swap_integration_test.go`、`transaction_integration_test.go`。复用 `bothNetworks` 和 `readOnlyRPC` 限定只读方法。用 `liveTool[service.SwapQuotes]` 及 `liveTool[service.SwapPreparation]` 经 Streamable HTTP 验证。
+- [x] 两网各测两家 DEX × 两种金额方式 × 三种兑换方向，再测 `all`。独立读取同一哈希的 Swappi Router、WallFreeX Factory、Quoter 和池价。核实部署、分配及收付，记录平台、网络、区块、路径、金额和命令。
+- [x] 分开记录真实 Routing API、模拟 API 故障配真实 RPC、纯模拟三类证据。使用公开账户只读检查余额、授权、费用和钱包请求。用历史交易核验实际收付，记录交易哈希。无样本、节点不支持或测试跳过时标明未验证范围与影响。
+- [x] 执行下列检查。格式和差异检查应无输出，其余命令应成功。逐项核对集成测试日志中的跳过记录。
 
 ```sh
 gofmt -l .

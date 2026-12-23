@@ -163,7 +163,7 @@ func TestSwapReadOnlyIntegration(t *testing.T) {
 func (r readOnlyRPC) prepare(t *testing.T, session *mcp.ClientSession, in, out, field, amount string) service.SwapPreparation {
 	t.Helper()
 	list := liveTool[service.SwapQuotes](t, session, "quote_swap", map[string]any{
-		"chainId": r.id, "tokenIn": in, "tokenOut": out, field: amount,
+		"chainId": r.id, "dex": "swappi", "tokenIn": in, "tokenOut": out, field: amount,
 	})
 	if list.ChainID != r.id || len(list.Quotes) != 1 {
 		t.Fatal(list)

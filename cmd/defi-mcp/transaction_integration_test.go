@@ -27,6 +27,9 @@ type minedSample struct {
 
 var minedSamples = map[int][]minedSample{
 	1030: {
+		// Two WallFreeX paths paid 300 USDT0 in total. The native refund was 5327433641017108523610 Drip.
+		{"wallfreex_refund", "0x0bee7dfd447393d61ce1da34675831301592b117e04fdd668dd797b2dbc57695", "6081360000000000", 5,
+			map[string]string{"native": "-10680968761949917539945", mainUSDT0: "300000000"}},
 		{"native", "0x9d2bd372abf98d15e9214883bc02611743fe707502988ffc29494c5bc7bc63de", "420000000000000", 0,
 			map[string]string{"native": "-5000000000000000000"}},
 		{"transfer", "0x8ce319460d78f396849e75cb99b337767d14e885367054c2644b62ac90c5b901", "5714805600000000", 1,
@@ -43,6 +46,9 @@ var minedSamples = map[int][]minedSample{
 		{"failed", "0x1bbbae1e2f37dd3deff7a5f2ed9185d2807a28daa3e5ce8e62ded0d0228f8867", "3428960000000000", 0, nil},
 	},
 	71: {
+		// Two pools sent WCFX to the Router, which unwrapped it once for the sender.
+		{"wallfreex_unwrap", "0xd984ad8b59d50655927495034121865ab9896ae53db629a9a5ea07c82034e0f6", "4451295500000000", 4,
+			map[string]string{"native": "79261074839426304109", testUSDT: "-10022800000000000000"}},
 		{"self", "0xce63048aa8a13c2ae348e9a9b5bbce4b64409a3dc3a1f8ad6cb593bc8ca7719b", "420000000000000", 0, nil},
 		{"transfer", "0x6de85e2662547ecc3a80234565fdc0ba485052801b56ffb6c0dc1352520852ca", "689500000034475", 1,
 			map[string]string{testUSDT: "-1000000000000000000000"}},

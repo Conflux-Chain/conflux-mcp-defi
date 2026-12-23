@@ -120,3 +120,50 @@ func TestWallFreeXMCP(t *testing.T) {
 		})
 	}
 }
+func TestWallFreeXUnlistedRiskAndSelectedApproval(t *testing.T) {
+	r := newMCPSwapRPC(t)
+	v := v3test.New(t, 1030, common.HexToHash("0x10"), r)
+	v.In, v.Out = common.HexToAddress("0x5678"), v.D.WCFX
+	v.Loss = [2]int64{101, 61}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, v.Candidate(true)) }))
+	defer server.Close()
+	wall := wallfreex.NewClient(v, nil, server.URL)
+	if err := wall.Verify(t.Context(), 1030); err != nil {
+		t.Fatal(err)
+	}
+	sw := swappi.NewClient(r)
+	if err := sw.Refresh(t.Context(), 1030); err != nil {
+		t.Fatal(err)
+	}
+	session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, nil, nil, service.NewSwapService(sw, wall, r), nil))
+	defer cleanup()
+	checkWarnings := func(item map[string]any) {
+		t.Helper()
+		text := fmt.Sprint(item["warnings"])
+		if !strings.Contains(text, "unlisted_token") || !strings.Contains(text, v.In.Hex()) || !strings.Contains(text, "high_price_impact") || strings.Count(text, "high_route_price_impact") != 2 {
+			t.Fatal(item)
+		}
+	}
+	args := swapQuoteArgs()
+	args["tokenIn"] = v.In.Hex()
+	for _, dex := range []string{"wallfreex", "all"} {
+		args["dex"] = dex
+		offer := singleOffer(t, callMCPTool(t, ctx, session, "quote_swap", args))
+		checkWarnings(offer)
+		q := offer["quote"].(map[string]any)
+		q["quotedAmount"] = "839"
+		prep := map[string]any{"chainId": 1030, "from": swapOwner, "quote": q, "slippageBps": 50}
+		update := callMCPTool(t, ctx, session, "prepare_swap", prep)
+		if update["status"] != "quote_updated" || update["walletRequest"] != nil {
+			t.Fatal(update)
+		}
+		checkWarnings(update)
+		prep["quote"] = update["quote"]
+		r.approved.Store(true)
+		ready := callMCPTool(t, ctx, session, "prepare_swap", prep)
+		if ready["status"] != "ready" || ready["walletRequest"] == nil {
+			t.Fatal(ready)
+		}
+		checkWarnings(ready)
+	}
+}
