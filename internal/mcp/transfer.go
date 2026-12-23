@@ -75,6 +75,8 @@ func prepareCFXTransfer(transferService *service.TransferService) func(context.C
 		if transferService == nil {
 			return preparationResult(service.TransferPreparation{}, errors.New("transfer service unavailable"))
 		}
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		from, to, err := parseTransferAddresses(in.From, in.To)
 		if err != nil {
 			return nil, service.TransferPreparation{}, err
@@ -95,6 +97,8 @@ func prepareERC20Transfer(transferService *service.TransferService) func(context
 		if transferService == nil {
 			return preparationResult(service.TransferPreparation{}, errors.New("transfer service unavailable"))
 		}
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		from, to, err := parseTransferAddresses(in.From, in.To)
 		if err != nil {
 			return nil, service.TransferPreparation{}, err
@@ -167,7 +171,7 @@ func addressHint(field string) error {
 
 func amountHint(tool string) error {
 	if tool == prepareCFXTransferTool {
-		return errors.New("Pass amount as a non-negative decimal integer string in Drip or use all.")
+		return errors.New("Pass amount as a non-negative decimal integer string in Drip (uint256) or use all.")
 	}
 	return errors.New("Pass amount as a non-negative decimal integer string in token minimum units (uint256).")
 }

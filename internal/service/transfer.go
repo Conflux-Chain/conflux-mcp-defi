@@ -72,8 +72,8 @@ func (s *TransferService) prepareCFXTransfer(ctx context.Context, chainID int, f
 	if err := validateTransferAddresses(chainID, from, to); err != nil {
 		return TransferPreparation{}, err
 	}
-	if value == nil || value.Sign() < 0 {
-		return TransferPreparation{}, errors.New("amount must be a non-negative integer")
+	if err := validatePreparationAmount(value); err != nil {
+		return TransferPreparation{}, err
 	}
 	if s == nil || s.source == nil {
 		return TransferPreparation{}, errors.New("RPC source is unavailable")
@@ -182,8 +182,8 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 	if token == (common.Address{}) {
 		return TransferPreparation{}, errors.New("token address cannot be zero")
 	}
-	if amount == nil || amount.Sign() < 0 {
-		return TransferPreparation{}, errors.New("amount must be a non-negative integer")
+	if err := validatePreparationAmount(amount); err != nil {
+		return TransferPreparation{}, err
 	}
 	if s == nil || s.source == nil {
 		return TransferPreparation{}, errors.New("RPC source is unavailable")
@@ -197,7 +197,7 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 	}
 	if tokenBalance.Cmp(amount) < 0 {
 		gap := new(big.Int).Sub(amount, tokenBalance)
-		return TransferPreparation{}, preparationError(fmt.Sprintf("Insufficient ERC-20 balance for %s, short by %s minimum units.", token.Hex(), gap))
+		return TransferPreparation{}, preparationError(fmt.Sprintf("Insufficient ERC-20 balance for %s, short by %s minimum units. The CFX network fee has not been estimated.", token.Hex(), gap))
 	}
 	data, err := encodeERC20Transfer(to, amount)
 	if err != nil {

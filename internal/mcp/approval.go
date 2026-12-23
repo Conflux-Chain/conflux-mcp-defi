@@ -72,6 +72,8 @@ func getERC20Allowance(approvalService *service.ApprovalService) func(context.Co
 		if approvalService == nil {
 			return preparationResult(service.ERC20Allowance{}, errors.New("approval service unavailable"))
 		}
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		owner, token, spender, err := parseApprovalAddresses(in.Owner, in.Token, in.Spender)
 		if err != nil {
 			return nil, service.ERC20Allowance{}, err
@@ -85,6 +87,8 @@ func prepareERC20Approval(approvalService *service.ApprovalService) func(context
 		if approvalService == nil {
 			return preparationResult(service.ApprovalPreparation{}, errors.New("approval service unavailable"))
 		}
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		owner, token, spender, err := parseApprovalAddresses(in.Owner, in.Token, in.Spender)
 		if err != nil {
 			return nil, service.ApprovalPreparation{}, err

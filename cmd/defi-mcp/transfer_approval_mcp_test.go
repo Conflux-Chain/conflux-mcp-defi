@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -8,8 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
@@ -101,7 +104,8 @@ func TestTransferApprovalInputHintsBeforeRPC(t *testing.T) {
 					args[key] = 99
 				}
 				if key == "amount" {
-					args[key] = strings.Repeat("9", 79)
+					args[key] = "115792089237316195423570985008687907853269984665640564039457584007913129639936"
+					checkMCPError(t, t.Context(), session, name, args, "uint256")
 				}
 				checkMCPError(t, t.Context(), session, name, args, key)
 			}
@@ -135,6 +139,7 @@ func TestTransferApprovalFailureHints(t *testing.T) {
 		{"all short", cfx, "all", "eth_getBalance", "0x5", "3 Drip", 3},
 		{"all exact", cfx, "all", "eth_getBalance", "0x8", "no CFX", 3},
 		{"token short", token, "100", "0x70a08231", word(80), "20 minimum units", 2},
+		{"token fee unknown", token, "100", "0x70a08231", word(80), "CFX network fee has not been estimated", 2},
 		{"token fee", token, "100", "eth_getBalance", "0x5", "3 Drip", 5},
 		{"set fee", approval, "100", "0xdd62ed3e", word(0), "3 Drip", 5},
 		{"change fee", approval, "100", "0xdd62ed3e", word(1), "3 Drip", 5},
@@ -189,5 +194,47 @@ func TestTransferApprovalSuccessfulResults(t *testing.T) {
 				t.Fatal(all)
 			}
 		}
+	}
+}
+
+type preparationDeadlineRPC struct {
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (r *preparationDeadlineRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
+	deadline, _ := ctx.Deadline()
+	r.mu.Lock()
+	r.deadlines = append(r.deadlines, deadline)
+	r.mu.Unlock()
+	return mcpApprovalRPC{}.Call(ctx, id, method, result, args...)
+}
+
+func TestTransferApprovalRPCDeadline(t *testing.T) {
+	for _, name := range []string{"prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"} {
+		t.Run(name, func(t *testing.T) {
+			r := new(preparationDeadlineRPC)
+			session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(r), service.NewApprovalService(r), nil, nil))
+			defer cleanup()
+			args := transferArguments(name)
+			if name == "prepare_erc20_transfer" {
+				args["amount"] = "10"
+			}
+			if name == "prepare_cfx_transfer" {
+				args["amount"] = "all"
+			}
+			writeLimit := time.Now().Add(30 * time.Second)
+			callMCPTool(t, ctx, session, name, args)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.deadlines) < 2 || r.deadlines[0].IsZero() || !r.deadlines[0].Before(writeLimit) {
+				t.Fatalf("missing RPC budget: %v", r.deadlines)
+			}
+			for _, deadline := range r.deadlines[1:] {
+				if deadline.IsZero() || deadline.After(r.deadlines[0]) {
+					t.Fatalf("extended RPC budget: %v", r.deadlines)
+				}
+			}
+		})
 	}
 }

@@ -68,8 +68,8 @@ func (s *ApprovalService) PrepareERC20Approval(ctx context.Context, chainID int,
 	if err := validateApprovalAddresses(chainID, owner, token, spender); err != nil {
 		return ApprovalPreparation{}, err
 	}
-	if targetAllowance == nil || targetAllowance.Sign() < 0 {
-		return ApprovalPreparation{}, errors.New("amount must be a non-negative integer")
+	if err := validatePreparationAmount(targetAllowance); err != nil {
+		return ApprovalPreparation{}, err
 	}
 	if s == nil || s.source == nil {
 		return ApprovalPreparation{}, errors.New("RPC source is unavailable")

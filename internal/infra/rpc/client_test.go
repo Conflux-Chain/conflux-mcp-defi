@@ -137,7 +137,7 @@ func TestClientHonorsContextCancellation(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client, err := NewClient(server.URL, server.URL, server.Client())
+	client, err := NewClient(server.URL+"/sensitive", server.URL, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestClientHonorsContextCancellation(t *testing.T) {
 	defer cancel()
 	var result string
 	err = client.Call(ctx, 1030, "eth_blockNumber", &result)
-	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "sensitive") {
 		t.Fatalf("got %v, want context deadline exceeded", err)
 	}
 	<-started

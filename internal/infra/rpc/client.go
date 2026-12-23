@@ -55,8 +55,11 @@ func (c *Client) Call(ctx context.Context, chainID int, method string, result an
 		return err
 	}
 	if err := client.CallContext(ctx, result, method, args...); err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
+		if errors.Is(err, context.Canceled) {
+			return context.Canceled
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return context.DeadlineExceeded
 		}
 		if method == "eth_estimateGas" {
 			if data, ok := ethclient.RevertErrorData(err); ok {

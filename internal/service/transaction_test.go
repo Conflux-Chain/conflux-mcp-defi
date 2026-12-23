@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -82,5 +83,22 @@ func TestTransferPublicErrorsDoNotEchoWrappedData(t *testing.T) {
 		if safe == nil || strings.Contains(safe.Error(), "sensitive") || !strings.Contains(safe.Error(), tc.want) {
 			t.Fatal(safe)
 		}
+	}
+}
+
+func TestTransferApprovalRejectAmountsBeyondUint256(t *testing.T) {
+	s, owner, token, spender := approvalFixture()
+	amount := new(big.Int).Lsh(big.NewInt(1), 256)
+	ts := NewTransferService(s)
+	_, cfxErr := ts.PrepareCFXTransfer(t.Context(), 1030, owner, spender, amount)
+	_, tokenErr := ts.PrepareERC20Transfer(t.Context(), 1030, owner, spender, token, amount)
+	out, approvalErr := NewApprovalService(s).PrepareERC20Approval(t.Context(), 1030, owner, token, spender, amount)
+	for _, err := range []error{cfxErr, tokenErr, approvalErr} {
+		if err == nil || !strings.Contains(err.Error(), "uint256") {
+			t.Errorf("expected uint256 error, got %v", err)
+		}
+	}
+	if len(s.calls) != 0 || out.WalletRequest.Method != "" {
+		t.Fatalf("overflow caused RPC or wallet request: %v %s", s.calls, out.WalletRequest.Method)
 	}
 }

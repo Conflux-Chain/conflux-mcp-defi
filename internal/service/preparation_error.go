@@ -30,6 +30,13 @@ const (
 	errReadToken     = preparationError("Cannot read ERC-20 balance. Check the token contract and retry.")
 )
 
+func validatePreparationAmount(amount *big.Int) error {
+	if amount == nil || amount.Sign() < 0 || amount.BitLen() > 256 {
+		return preparationError("Pass amount as a non-negative integer within the uint256 range.")
+	}
+	return nil
+}
+
 func feeError(err error) error {
 	if errors.Is(err, errCannotEstimateGas) {
 		return preparationError("Cannot estimate gas. Check the transaction details and retry.")
