@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,11 +17,12 @@ const priceMaxAge = 24 * time.Hour
 
 type AssetService struct {
 	source scan.AssetSource
+	pools  PoSBalanceSource
 	now    func() time.Time
 }
 
-func NewAssetService(source scan.AssetSource) *AssetService {
-	return &AssetService{source: source, now: time.Now}
+func NewAssetService(source scan.AssetSource, pools PoSBalanceSource) *AssetService {
+	return &AssetService{source: source, pools: pools, now: time.Now}
 }
 
 func (s *AssetService) ListWhitelistedTokens(chainID int) ([]Token, error) {
@@ -28,18 +30,23 @@ func (s *AssetService) ListWhitelistedTokens(chainID int) ([]Token, error) {
 }
 
 type AssetOverview struct {
-	ChainID         int                 `json:"chainId"`
-	Address         string              `json:"address"`
-	BalanceSource   string              `json:"balanceSource"`
-	QueriedAt       string              `json:"queriedAt"`
-	CoverageStatus  string              `json:"coverageStatus"`
-	QuoteCurrency   string              `json:"quoteCurrency"`
-	Assets          []AssetOverviewItem `json:"assets"`
-	TotalQuote      string              `json:"totalQuote"`
-	ValuationStatus string              `json:"valuationStatus"`
+	ChainID          int                 `json:"chainId"`
+	Address          string              `json:"address"`
+	BalanceSource    string              `json:"balanceSource"`
+	QueriedAt        string              `json:"queriedAt"`
+	CoverageStatus   string              `json:"coverageStatus"`
+	QuoteCurrency    string              `json:"quoteCurrency"`
+	Assets           []AssetOverviewItem `json:"assets"`
+	ProtocolAssets   []ProtocolAsset     `json:"protocolAssets"`
+	WalletTotalQuote string              `json:"walletTotalQuote"`
+	BlockNumber      string              `json:"blockNumber"`
+	BlockHash        string              `json:"blockHash"`
+	TotalQuote       string              `json:"totalQuote"`
+	ValuationStatus  string              `json:"valuationStatus"`
 }
 
 type AssetOverviewItem struct {
+	BalanceSource   string  `json:"balanceSource"`
 	Kind            string  `json:"kind"`
 	Address         string  `json:"address"`
 	Name            string  `json:"name"`
@@ -63,10 +70,14 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 	if !isEVMAddress(address) {
 		return AssetOverview{}, errors.New("invalid address")
 	}
-	if s.source == nil {
+	if s.source == nil || s.pools == nil {
 		return AssetOverview{}, errors.New("asset source is unavailable")
 	}
 	normalized := common.HexToAddress(address).Hex()
+	snapshot, err := s.pools.OverviewBalances(ctx, chainID, common.HexToAddress(address))
+	if err != nil || !snapshot.valid() {
+		return AssetOverview{}, errors.New("cannot verify complete CFX and PoS balances, retry")
+	}
 	rows, err := s.source.ListAccountTokens(ctx, chainID, normalized)
 	if err != nil {
 		return AssetOverview{}, err
@@ -84,14 +95,17 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 	result := AssetOverview{
 		ChainID:         chainID,
 		Address:         normalized,
-		BalanceSource:   "confluxscan.account.tokens",
+		BalanceSource:   "mixed",
+		BlockNumber:     strconv.FormatUint(snapshot.Block.Number, 10),
+		BlockHash:       snapshot.Block.Hash.Hex(),
+		ProtocolAssets:  []ProtocolAsset{},
 		QueriedAt:       now.UTC().Format(time.RFC3339Nano),
 		CoverageStatus:  "indexed_may_be_incomplete",
 		QuoteCurrency:   "USDT",
-		TotalQuote:      "0",
 		ValuationStatus: "complete",
 	}
 	seen := make(map[string]scan.AccountToken)
+	walletTotal, protocolTotal := new(big.Rat), new(big.Rat)
 	for _, row := range rows {
 		if row.Type != "native" && row.Type != "ERC20" {
 			continue
@@ -107,6 +121,14 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 			continue
 		}
 		seen[key] = row
+		source := "confluxscan.account.tokens"
+		if kind == "native" {
+			row.Amount = snapshot.Wallet.String()
+			row.Decimals = 18
+			row.Symbol = "CFX"
+			source = "espace.rpc"
+			result.addProtocolCFX(row, snapshot, now, protocolTotal)
+		}
 		amount, ok := new(big.Int).SetString(row.Amount, 10)
 		if !ok || amount.Sign() < 0 {
 			return AssetOverview{}, errors.New("asset balance is invalid")
@@ -115,6 +137,7 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 			continue
 		}
 		item := AssetOverviewItem{
+			BalanceSource:   source,
 			Kind:            kind,
 			Address:         key,
 			Name:            row.Name,
@@ -131,24 +154,11 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 			flag := whitelist[strings.ToLower(row.Contract)]
 			item.IsWhitelisted = &flag
 		}
-		value, price, available := quoteValue(row, amount, now)
-		if available {
-			priceText := formatRat(price, 18)
-			valueText := formatRat(value, 18)
-			item.PriceQuote = &priceText
-			item.ValueQuote = &valueText
-			item.ValuationStatus = "available"
-			total, ok := new(big.Rat).SetString(result.TotalQuote)
-			if !ok {
-				return AssetOverview{}, errors.New("USDT total is invalid")
-			}
-			total.Add(total, value)
-			result.TotalQuote = formatRat(total, 18)
-		} else {
-			result.ValuationStatus = "incomplete"
-		}
+		result.addValue(&item, row, amount, now, walletTotal)
 		result.Assets = append(result.Assets, item)
 	}
+	result.WalletTotalQuote = formatRat(walletTotal, 18)
+	result.TotalQuote = formatRat(new(big.Rat).Add(walletTotal, protocolTotal), 18)
 	return result, nil
 }
 

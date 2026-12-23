@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -174,7 +175,7 @@ func TestWhitelistOverStreamableHTTP(t *testing.T) {
 		t.Fatalf("bad asset overview input schema: %v", overview.InputSchema)
 	}
 	overviewOutput := schemaFromTool(t, overview.OutputSchema)
-	for _, field := range []string{"chainId", "address", "quoteCurrency", "assets", "totalQuote", "valuationStatus"} {
+	for _, field := range []string{"chainId", "address", "quoteCurrency", "assets", "protocolAssets", "walletTotalQuote", "totalQuote", "valuationStatus"} {
 		if !slices.Contains(overviewOutput.Required, field) {
 			t.Errorf("missing overview output field %q", field)
 		}
@@ -195,7 +196,7 @@ func (testAssetSource) GetTokenInfos(context.Context, int, []string) ([]scan.Tok
 }
 
 func TestAssetOverviewOverStreamableHTTP(t *testing.T) {
-	server := httptest.NewServer(newHandler(service.NewAssetService(testAssetSource{})))
+	server := httptest.NewServer(newHandler(service.NewAssetService(testAssetSource{}, service.NewPoSService(&postest.RPC{}, nil))))
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -212,7 +213,7 @@ func TestAssetOverviewOverStreamableHTTP(t *testing.T) {
 		t.Fatalf("asset overview failed: %+v, %v", res, err)
 	}
 	block, ok := res.Content[0].(*mcp.TextContent)
-	if !ok || !strings.Contains(block.Text, `"quoteCurrency":"USDT"`) || !strings.Contains(block.Text, `"kind":"native"`) {
+	if !ok || !strings.Contains(block.Text, `"rawBalance":"500000000000000000000"`) || !strings.Contains(block.Text, `"protocol":"pos_pool"`) || !strings.Contains(block.Text, `"quoteCurrency":"USDT"`) || !strings.Contains(block.Text, `"kind":"native"`) {
 		t.Fatalf("unexpected asset overview text: %q", block.Text)
 	}
 }

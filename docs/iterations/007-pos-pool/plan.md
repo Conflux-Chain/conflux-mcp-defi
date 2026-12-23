@@ -143,11 +143,11 @@ func TestPoSOverlap(t *testing.T) {
 
 ### 4. 资产总览
 
-- [ ] 修改 `internal/service/asset_test.go`、`cmd/defi-mcp/mcp_test.go`。用模拟快照替换“Scan 无原生币就补零”的旧断言，覆盖索引滞后、缺价、零仓位、重复凭证和仓位读取失败。
-- [ ] 运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run TestAsset`，确认合计尚未包含协议资产。
-- [ ] 修改 `internal/service/asset.go`，新增 `asset_pos.go`。注入任务 3 的 `OverviewBalances`。以快照覆盖 CFX 数量，Scan 提供 ERC-20、报价和索引覆盖提示。共用 CFX 价格，分开累计钱包与总估值，最后调用 `formatRat`。按[返回结构](design.md#资产总览返回结构)输出两类协议资产和各自来源。
-- [ ] 修改 `cmd/defi-mcp/main.go`，在 RPC 客户端就绪后组装 PoS 服务并注入资产服务。Core 客户端只在列表查询时访问网络，随服务关闭。同步 `internal/mcp/asset.go` 的说明和错误提示。仓位服务不可用、单池异常或 Scan 持仓失败时不返回部分总览。
-- [ ] 复跑测试，检查提取和领取前后总额只差实际费用的估值。验证缺价仅影响估值，流动凭证只计入钱包。提交 `feat: 在资产总览汇总普通池本金和待领取收益`。
+- [x] 修改 `internal/service/asset_test.go`、`cmd/defi-mcp/mcp_test.go`。用模拟快照替换“Scan 无原生币就补零”的旧断言，覆盖索引滞后、缺价、零仓位、重复凭证和仓位读取失败。
+- [x] 运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run TestAsset`，确认合计尚未包含协议资产。
+- [x] 修改 `internal/service/asset.go`，新增 `asset_pos.go`。注入任务 3 的 `OverviewBalances`。以快照覆盖 CFX 数量，Scan 提供 ERC-20、报价和索引覆盖提示。共用 CFX 价格，分开累计钱包与总估值，最后调用 `formatRat`。按[返回结构](design.md#资产总览返回结构)输出两类协议资产和各自来源。
+- [x] 修改 `cmd/defi-mcp/main.go`，在 RPC 客户端就绪后组装 PoS 服务并注入资产服务。Core 客户端只在列表查询时访问网络，随服务关闭。同步 `internal/mcp/asset.go` 的说明和错误提示。仓位服务不可用、单池异常或 Scan 持仓失败时不返回部分总览。
+- [x] 复跑测试，检查提取和领取前后总额只差实际费用的估值。验证缺价仅影响估值，流动凭证只计入钱包。提交 `feat: 在资产总览汇总普通池本金和待领取收益`。
 
 <details><summary>快照依赖和估值测试</summary>
 

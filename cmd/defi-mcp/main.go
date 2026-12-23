@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/swappi"
@@ -32,12 +33,18 @@ func main() {
 		log.Fatalf("cannot listen on DEFI_MCP_ADDR: %v", err)
 	}
 	log.Printf("listening on %s", listener.Addr())
-	assetService := service.NewAssetService(scan.NewClient(config.ScanMainnetURL, config.ScanTestnetURL, nil))
 	rpcClient, err := infrarpc.NewClient(config.RPCMainnetURL, config.RPCTestnetURL, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer rpcClient.Close()
+	core, err := pospool.NewCoreClient(config.CoreRPCMainnetURL)
+	if err != nil {
+		log.Fatal("invalid DEFI_MCP_CORE_RPC_MAINNET_URL")
+	}
+	defer core.Close()
+	pools := service.NewPoSService(rpcClient, core)
+	assetService := service.NewAssetService(scan.NewClient(config.ScanMainnetURL, config.ScanTestnetURL, nil), pools)
 	c := swappi.NewClient(rpcClient)
 	wall := wallfreex.NewClient(rpcClient, nil, config.WallFreeXQuoteURL)
 	// Each network warms independently and retries failed verification within
