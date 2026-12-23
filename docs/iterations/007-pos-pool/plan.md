@@ -33,11 +33,11 @@
 
 ### 1. 白名单和每票金额
 
-- [ ] 新增 `internal/infra/pospool/deployment_test.go`、`unit_test.go`，扩展 `internal/infra/rpc/multicall_test.go`。模拟重复地址、错链、合约缺失、每票金额变更、两次模拟都成功或都失败、批次截断和金额溢出。
-- [ ] 运行 `go test -race -count=1 ./internal/infra/rpc ./internal/infra/pospool`，确认缺少按链选池和带金额的只读模拟。
-- [ ] 新增 `internal/infra/pospool/deployment.go`、`abi.go`，按[普通池](design.md#普通池合约与期限)和[流动性质押池](design.md#流动性质押凭证)维护清单，区分入口与凭证地址。校验链 ID 和部署。测试主网 5 池、测试网 2 池，单池查询只依赖选定池。
-- [ ] 扩展 `internal/infra/rpc/multicall.go`，为 `aggregate3Value` 编码每项金额并校验总和，复用 `Result3` 的规范编码检查。新增 `internal/infra/pospool/unit.go`，按[每票金额核验](design.md#每票金额核验)在固定哈希模拟正反例。仅允许已选普通池和固定方法。
-- [ ] 复跑测试及 `go test -count=1 ./internal/infra/swappi ./internal/infra/wallfreex`。核对空清单跳过、多个池合并为一次模拟，失败不拆成逐池请求。提交 `feat: 核验两网 PoS Pool 部署和每票金额`。
+- [x] 新增 `internal/infra/pospool/deployment_test.go`、`unit_test.go`，扩展 `internal/infra/rpc/multicall_test.go`。模拟重复地址、错链、合约缺失、每票金额变更、两次模拟都成功或都失败、批次截断和金额溢出。
+- [x] 运行 `go test -race -count=1 ./internal/infra/rpc ./internal/infra/pospool`，确认缺少按链选池和带金额的只读模拟。
+- [x] 新增 `internal/infra/pospool/deployment.go`、`abi.go`，按[普通池](design.md#普通池合约与期限)和[流动性质押池](design.md#流动性质押凭证)维护清单，区分入口与凭证地址。校验链 ID 和部署。测试主网 5 池、测试网 2 池，单池查询只依赖选定池。
+- [x] 扩展 `internal/infra/rpc/multicall.go`，为 `aggregate3Value` 编码每项金额并校验总和，复用 `Result3` 的规范编码检查。新增 `internal/infra/pospool/unit.go`，按[每票金额核验](design.md#每票金额核验)在固定哈希模拟正反例。仅允许已选普通池和固定方法。
+- [x] 复跑测试及 `go test -count=1 ./internal/infra/swappi ./internal/infra/wallfreex`。核对空清单跳过、多个池合并为一次模拟，失败不拆成逐池请求。提交 `feat: 核验两网 PoS Pool 部署和每票金额`。
 
 <details><summary>部署接口与网络隔离测试</summary>
 
