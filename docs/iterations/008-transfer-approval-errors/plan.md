@@ -167,5 +167,6 @@ go test -tags=integration -count=1 -v ./...
 git diff --check
 ```
 
-- [ ] 提交 `test: 覆盖两网转账与授权失败提示的只读验收`。自审分支，向 `main` 创建一个草稿 PR。按[验收记录](../../standards/workflow.md#验收记录)列出 10 项结果、版本、命令、网络和证据。无真实样本的强制归零仅记模拟结果，设计调研不计入本轮验收。
-- [ ] 完成独立评审、修复复验和 CI 后交用户评审。用户批准 PR 与验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并，核对 `main` 提交标题末尾的真实 PR 编号和链接，再清理分支。
+- [x] 提交 `test: 覆盖两网转账与授权失败提示的只读验收`。自审分支，向 `main` 创建一个草稿 PR。按[验收记录](../../standards/workflow.md#验收记录)列出 10 项结果、版本、命令、网络和证据。无真实样本的强制归零仅记模拟结果，设计调研不计入本轮验收。
+- [x] 完成独立评审、修复和复验，补测[工具超时与参数校验](design.md#错误如何传给-agent)。实网费用读数变化时重新取样。
+- [ ] 用户批准 [PR #17](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/17) 与验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并，核对 `main` 提交标题末尾的真实 PR 编号和链接，再清理分支。
