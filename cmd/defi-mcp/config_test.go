@@ -19,6 +19,7 @@ func TestListenAddress(t *testing.T) {
 		"# DEFI_MCP_SCAN_TESTNET_URL=https://evmapi-testnet.confluxscan.org",
 		"# DEFI_MCP_RPC_MAINNET_URL=https://evm.confluxrpc.com",
 		"# DEFI_MCP_RPC_TESTNET_URL=https://evmtestnet.confluxrpc.com",
+		"# DEFI_MCP_CORE_RPC_MAINNET_URL=https://main.confluxrpc.com",
 	} {
 		if !strings.Contains(string(example), line) {
 			t.Fatalf("example missing %q, got %q", line, example)
@@ -129,6 +130,35 @@ func TestUnreadableEnv(t *testing.T) {
 	}
 	if _, err := listenAddress(); err == nil || !strings.Contains(err.Error(), ".env") {
 		t.Fatalf("unreadable .env: %v", err)
+	}
+}
+
+func TestCoreRPCConfig(t *testing.T) {
+	const k = "DEFI_MCP_CORE_RPC_MAINNET_URL"
+	t.Chdir(t.TempDir())
+	t.Setenv(k, "")
+	if err := os.Unsetenv(k); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		c, err := loadConfig()
+		if err != nil || c.CoreRPCMainnetURL != want {
+			t.Fatal(c, err)
+		}
+	}
+	check("https://main.confluxrpc.com")
+	if err := os.WriteFile(".env", []byte(k+"=https://file.example"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("https://file.example")
+	t.Setenv(k, "https://env.example")
+	check("https://env.example")
+	for _, s := range []string{"", "ftp://bad", "https://user@host"} {
+		t.Setenv(k, s)
+		if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), k) {
+			t.Fatal(s, err)
+		}
 	}
 }
 

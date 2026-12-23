@@ -1,11 +1,29 @@
 package rpc
 
 import (
+	"context"
+	"math/big"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 )
+
+type unexpectedPayment struct{ t *testing.T }
+
+func (u unexpectedPayment) Call(context.Context, int, string, any, ...any) error {
+	u.t.Fatal("invalid amount reached RPC")
+	return nil
+}
+
+func TestAggregate3ValueRejectsInvalidValue(t *testing.T) {
+	for _, v := range []*big.Int{nil, big.NewInt(-1), new(big.Int).Lsh(big.NewInt(1), 255)} {
+		calls := []Call3Value{{Target: common.HexToAddress("0x1"), Value: v}, {Target: common.HexToAddress("0x2"), Value: v}}
+		if _, err := Aggregate3Value(t.Context(), unexpectedPayment{t}, 71, common.HexToHash("0x1"), common.HexToAddress("0x3"), calls); err == nil {
+			t.Fatal(v)
+		}
+	}
+}
 
 func TestAggregate3FailureAndMalformed(t *testing.T) {
 	hash := common.HexToHash("0x1")

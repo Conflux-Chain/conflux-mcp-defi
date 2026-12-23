@@ -30,7 +30,7 @@ func registerAssetOverviewTool(server *mcp.Server, assetService *service.AssetSe
 	schema.Properties["chainId"].Enum = []any{service.MainnetChainID, service.TestnetChainID}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        assetOverviewTool,
-		Description: "Get indexed CFX and ERC-20 assets held by an address on Conflux eSpace. Pass chainId 1030 (mainnet) or 71 (testnet) and one 0x EVM address. Balances and estimates use USDT as the quote currency. Unlisted tokens are identified with isWhitelisted=false.",
+		Description: "Get on-chain CFX and standard PoS pool balances, indexed ERC-20 holdings and USDT estimates for chainId 1030 or 71 and one 0x address. walletTotalQuote covers wallet assets only. totalQuote also includes protocolAssets (principal and claimable rewards). Check valuationStatus for missing prices. Block information applies to CFX and PoS only. Unlisted tokens have isWhitelisted=false.",
 		InputSchema: schema,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, getAssetOverview(assetService))
@@ -42,6 +42,8 @@ func getAssetOverview(assetService *service.AssetService) func(context.Context, 
 		if assetService == nil {
 			return nil, service.AssetOverview{}, errors.New("asset overview unavailable")
 		}
+		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
+		defer cancel()
 		output, err := assetService.GetAssetOverview(ctx, in.ChainID, in.Address)
 		if err != nil {
 			return nil, service.AssetOverview{}, err
@@ -58,7 +60,7 @@ func assetOverviewErrors(next mcp.MethodHandler) mcp.MethodHandler {
 			return result, err
 		}
 		if res, ok := result.(*mcp.CallToolResult); ok && res.IsError {
-			res.Content = []mcp.Content{&mcp.TextContent{Text: "Pass chainId 1030 or 71 and one valid 0x EVM address. Asset data is temporarily unavailable if Scan cannot be reached."}}
+			res.Content = []mcp.Content{&mcp.TextContent{Text: "Pass chainId 1030 or 71 and one valid 0x EVM address. Retry if complete CFX, PoS pool or Scan balances cannot be verified."}}
 		}
 		return result, nil
 	}

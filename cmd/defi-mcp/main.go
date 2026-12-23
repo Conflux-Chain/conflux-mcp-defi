@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/swappi"
@@ -32,12 +33,18 @@ func main() {
 		log.Fatalf("cannot listen on DEFI_MCP_ADDR: %v", err)
 	}
 	log.Printf("listening on %s", listener.Addr())
-	assetService := service.NewAssetService(scan.NewClient(config.ScanMainnetURL, config.ScanTestnetURL, nil))
 	rpcClient, err := infrarpc.NewClient(config.RPCMainnetURL, config.RPCTestnetURL, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer rpcClient.Close()
+	core, err := pospool.NewCoreClient(config.CoreRPCMainnetURL)
+	if err != nil {
+		log.Fatal("invalid DEFI_MCP_CORE_RPC_MAINNET_URL")
+	}
+	defer core.Close()
+	pools := service.NewPoSService(rpcClient, core)
+	assetService := service.NewAssetService(scan.NewClient(config.ScanMainnetURL, config.ScanTestnetURL, nil), pools)
 	c := swappi.NewClient(rpcClient)
 	wall := wallfreex.NewClient(rpcClient, nil, config.WallFreeXQuoteURL)
 	// Each network warms independently and retries failed verification within
@@ -59,8 +66,8 @@ func main() {
 			}
 		}()
 	}
-	handler := newHandlerWithServices(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
-		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient))
+	handler := newHandlerWithPoS(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
+		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient), pools)
 	if err := serve(ctx, listener, handler); err != nil {
 		log.Fatal(err)
 	}
@@ -83,8 +90,12 @@ func newHandlerWithTransferAndApproval(assetService *service.AssetService, trans
 }
 
 func newHandlerWithServices(assets *service.AssetService, transfers *service.TransferService, approvals *service.ApprovalService, swaps *service.SwapService, transactions *service.TransactionService) http.Handler {
+	return newHandlerWithPoS(assets, transfers, approvals, swaps, transactions, nil)
+}
+
+func newHandlerWithPoS(assets *service.AssetService, transfers *service.TransferService, approvals *service.ApprovalService, swaps *service.SwapService, transactions *service.TransactionService, pools *service.PoSService) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandlerWithServices(assets, transfers, approvals, swaps, transactions), 1<<20))
+	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandlerWithPoS(assets, transfers, approvals, swaps, transactions, pools), 1<<20))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "OK")

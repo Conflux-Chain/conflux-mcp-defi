@@ -70,7 +70,7 @@ func TestLegacyTransferHandlerReturnsPendingStatus(t *testing.T) {
 }
 
 func TestTransactionStatusOverStreamableHTTP(t *testing.T) {
-	session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(nil), nil, nil, service.NewTransactionService(mcpStatusRPC{})))
+	session, ctx, cleanup := servicesMCPClient(t, newHandlerWithPoS(nil, service.NewTransferService(nil), nil, nil, service.NewTransactionService(mcpStatusRPC{}), service.NewPoSService(nil, nil)))
 	defer cleanup()
 	const name = "get_transaction_status"
 	args := func(hash string) map[string]any {

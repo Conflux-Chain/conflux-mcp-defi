@@ -15,6 +15,7 @@ import (
 
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 )
 
 func schemaFromTool(t *testing.T, raw any) *jsonschema.Schema {
@@ -174,7 +175,7 @@ func TestWhitelistOverStreamableHTTP(t *testing.T) {
 		t.Fatalf("bad asset overview input schema: %v", overview.InputSchema)
 	}
 	overviewOutput := schemaFromTool(t, overview.OutputSchema)
-	for _, field := range []string{"chainId", "address", "quoteCurrency", "assets", "totalQuote", "valuationStatus"} {
+	for _, field := range []string{"chainId", "address", "quoteCurrency", "assets", "protocolAssets", "walletTotalQuote", "totalQuote", "valuationStatus"} {
 		if !slices.Contains(overviewOutput.Required, field) {
 			t.Errorf("missing overview output field %q", field)
 		}
@@ -194,8 +195,26 @@ func (testAssetSource) GetTokenInfos(context.Context, int, []string) ([]scan.Tok
 	return nil, nil
 }
 
+func TestAssetPoSMCP(t *testing.T) {
+	for _, fault := range []string{"", "timeout", "revert", "empty", "contradiction"} {
+		r := &postest.RPC{Fault: fault}
+		pools := service.NewPoSService(r, nil)
+		session, ctx, cleanup := servicesMCPClient(t, newHandlerWithPoS(service.NewAssetService(testAssetSource{}, pools), nil, nil, nil, nil, pools))
+		defer cleanup()
+		args := map[string]any{"chainId": 71, "address": swapOwner}
+		if fault != "" {
+			checkMCPError(t, ctx, session, "get_asset_overview", args, "PoS")
+			continue
+		}
+		got := callMCPTool(t, ctx, session, "get_asset_overview", args)
+		if got["balanceSource"] != "mixed" || got["walletTotalQuote"] != "0" || len(got["protocolAssets"].([]any)) != 2 || got["valuationStatus"] != "incomplete" {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestAssetOverviewOverStreamableHTTP(t *testing.T) {
-	server := httptest.NewServer(newHandler(service.NewAssetService(testAssetSource{})))
+	server := httptest.NewServer(newHandler(service.NewAssetService(testAssetSource{}, service.NewPoSService(&postest.RPC{}, nil))))
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -212,7 +231,7 @@ func TestAssetOverviewOverStreamableHTTP(t *testing.T) {
 		t.Fatalf("asset overview failed: %+v, %v", res, err)
 	}
 	block, ok := res.Content[0].(*mcp.TextContent)
-	if !ok || !strings.Contains(block.Text, `"quoteCurrency":"USDT"`) || !strings.Contains(block.Text, `"kind":"native"`) {
+	if !ok || !strings.Contains(block.Text, `"rawBalance":"500000000000000000000"`) || !strings.Contains(block.Text, `"protocol":"pos_pool"`) || !strings.Contains(block.Text, `"quoteCurrency":"USDT"`) || !strings.Contains(block.Text, `"kind":"native"`) {
 		t.Fatalf("unexpected asset overview text: %q", block.Text)
 	}
 }

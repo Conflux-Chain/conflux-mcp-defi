@@ -61,6 +61,40 @@ func statusJSON(t *testing.T, rpc *fakeTransferRPC) map[string]json.RawMessage {
 	return fields
 }
 
+func TestGetTransactionStatusPoS(t *testing.T) {
+	// A preview at 25 CFX is not evidence of what the contract actually paid.
+	paid := []any{rootCall("0x0", 1), callTrace([]int{0}, 0, "call", statusTarget, statusSender, "0x168d28e3f00280000")}
+	for _, tc := range []struct {
+		name, code, want string
+		trace            []any
+	}{
+		{"claim", "0x1", "26000000000000000000", paid},
+		{"unstake", "0x1", "", []any{rootCall("0x0", 0)}},
+		{"reverted", "0x0", "", paid},
+		{"missing trace", "0x1", "unknown", nil},
+	} {
+		src := statusRPC(t, statusReceipt(tc.code), statusTransaction(), tc.trace)
+		got, err := NewTransactionService(src).GetTransactionStatus(t.Context(), 71, statusHash)
+		if err != nil || got.NetworkFee == nil || *got.NetworkFee != "42" || (got.Status == "failed") != (tc.code == "0x0") {
+			t.Fatal(tc, got, err)
+		}
+		switch tc.want {
+		case "":
+			if len(got.AssetChanges) != 0 {
+				t.Fatal(tc, got)
+			}
+		case "unknown":
+			if len(got.AssetChanges) != 1 || got.AssetChanges[0].Amount != nil || got.AssetChanges[0].Reason == "" {
+				t.Fatal(tc, got)
+			}
+		default:
+			if len(got.AssetChanges) != 1 || *got.AssetChanges[0].Amount != tc.want {
+				t.Fatal(tc, got)
+			}
+		}
+	}
+}
+
 func TestGetTransactionStatusFailedFee(t *testing.T) {
 	rpc := &fakeTransferRPC{}
 	hash := common.HexToHash("0x1234")

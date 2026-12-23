@@ -31,8 +31,15 @@ func NewHandlerWithTransferAndApproval(assetService *service.AssetService, trans
 }
 
 func NewHandlerWithServices(assets *service.AssetService, transfers *service.TransferService, approvals *service.ApprovalService, swaps *service.SwapService, transactions *service.TransactionService) http.Handler {
+	return NewHandlerWithPoS(assets, transfers, approvals, swaps, transactions, nil)
+}
+
+func NewHandlerWithPoS(assets *service.AssetService, transfers *service.TransferService, approvals *service.ApprovalService, swaps *service.SwapService, transactions *service.TransactionService, pools *service.PoSService) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "conflux-defi-mcp", Version: "dev"}, nil)
 	registerAssetTools(server, assets)
+	if pools != nil {
+		registerPoSTools(server, pools)
+	}
 	registerTransferTools(server, transfers)
 	registerApprovalTools(server, approvals)
 	if swaps != nil {
@@ -85,6 +92,12 @@ func inputErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		var hint string
 		switch call.Params.Name {
+		case listPoSPoolsTool:
+			hint = "Pass only chainId 1030 or 71."
+		case posPositionsTool:
+			hint = "Pass chainId 1030 or 71, a nonzero 0x wallet address and optionally one standard pool address."
+		case preparePoSTool:
+			hint = "Pass only chainId 1030 or 71, nonzero from and pool addresses, and action. For stake, unstake or withdraw_principal set amount to a positive decimal Drip string or all. For claim_rewards omit amount."
 		case quoteSwapTool:
 			hint = "Pass chainId 1030 or 71, tokenIn and tokenOut (CFX or 0x addresses), exactly one positive decimal string amountIn or amountOut, and optional dex (swappi, wallfreex or all)."
 		case prepareSwapTool:

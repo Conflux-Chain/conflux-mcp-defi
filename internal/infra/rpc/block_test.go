@@ -10,6 +10,16 @@ import (
 
 type rpcReply string
 
+func TestBlockAtNumber(t *testing.T) {
+	r := rpcReply(`{"number":"0x10","timestamp":"0x1","hash":"` + common.HexToHash("0x2").Hex() + `"}`)
+	if b, err := BlockAt(t.Context(), r, 71, 16); err != nil || b.Timestamp != 1 {
+		t.Fatal(b, err)
+	}
+	if _, err := BlockAt(t.Context(), r, 71, 17); err == nil {
+		t.Fatal("wrong block")
+	}
+}
+
 func (r rpcReply) Call(_ context.Context, _ int, _ string, result any, args ...any) error {
 	return json.Unmarshal([]byte(r), result)
 }

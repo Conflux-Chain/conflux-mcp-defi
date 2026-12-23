@@ -27,6 +27,10 @@ type minedSample struct {
 
 var minedSamples = map[int][]minedSample{
 	1030: {
+		{"pos_stake", "0xec93ee12a9ce66b4eb591e84531639fa4c774e9d1dcee45274fe881676799925", "4348246000000000", 0, map[string]string{"native": "-2000000000000000000000"}},
+		{"pos_unstake", "0x4a734fbb2e661cf04e62398f11cf7bccc4f04f809dc0847ef84c51494e8d76e7", "6461438000000000", 0, nil},
+		{"pos_withdraw", "0xb998da559c78059f6d04b8d1962e85e3f4dd99d68fab464d050deacf9b32e262", "2834775000000000", 0, map[string]string{"native": "2000000000000000000000"}},
+		{"pos_claim", "0x7fbba271a60356d5bfda1a449cfbfe5dcdb3030f482dfe693a1cc122914b782e", "2883386500000000", 0, map[string]string{"native": "3206416781112026000"}},
 		// Two WallFreeX paths paid 300 USDT0 in total. The native refund was 5327433641017108523610 Drip.
 		{"wallfreex_refund", "0x0bee7dfd447393d61ce1da34675831301592b117e04fdd668dd797b2dbc57695", "6081360000000000", 5,
 			map[string]string{"native": "-10680968761949917539945", mainUSDT0: "300000000"}},
@@ -46,6 +50,12 @@ var minedSamples = map[int][]minedSample{
 		{"failed", "0x1bbbae1e2f37dd3deff7a5f2ed9185d2807a28daa3e5ce8e62ded0d0228f8867", "3428960000000000", 0, nil},
 	},
 	71: {
+		{"pos_stake", "0x2c33e389fde9ccbd1a6de69add05def1dabd9eb1ddba8725e1a971b308343042", "8044139000000000", 0, map[string]string{"native": "-98010000000000000000000000"}},
+		{"pos_unstake", "0x74da7fbef1b68e515e514c72eb229f8a93e9ad3797ff2466d221e450d2ac54da", "5754668500000000", 0, nil},
+		// Historical withdrawStake(1) on another test pool. This exercises only
+		// generic receipt and trace verification, never pool selection or preparation.
+		{"pos_withdraw", "0xab2a9b50156cb10ddc908ed50ecbfe1c54847c811e0b50df40423f59cf473f99", "1793060000000000", 0, map[string]string{"native": "1000000000000000000000"}},
+		{"pos_claim", "0xe9dc3a8e63e008d8c7243a27cc777bcbd25ca327028fa7365adbb507add0fa91", "2697906000000000", 0, map[string]string{"native": "3131351227977045436000000"}},
 		// Two pools sent WCFX to the Router, which unwrapped it once for the sender.
 		{"wallfreex_unwrap", "0xd984ad8b59d50655927495034121865ab9896ae53db629a9a5ea07c82034e0f6", "4451295500000000", 4,
 			map[string]string{"native": "79261074839426304109", testUSDT: "-10022800000000000000"}},

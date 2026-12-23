@@ -1,0 +1,52 @@
+package service
+
+import (
+	"math/big"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
+)
+
+type AnnualizedRate struct {
+	Percent  *string `json:"percent"`
+	Kind     string  `json:"kind"`
+	FeeBasis string  `json:"feeBasis"`
+}
+
+func posPoolRate(p pospool.Pool, es pospool.Rate, core pospool.CoreRate) (AnnualizedRate, *string) {
+	annual := AnnualizedRate{Kind: "unknown", FeeBasis: "unknown"}
+	if n := es.Annual; n != nil && n.Sign() > 0 {
+		value := formatRat(new(big.Rat).SetFrac(n, big.NewInt(100)), 2)
+		annual.Percent = &value
+		if p.Type == pospool.Standard {
+			annual.Kind = "apr"
+			annual.FeeBasis = "gross"
+		} else {
+			annual.Kind = "apr"
+		}
+	}
+	if n := core.Hourly; n != nil && n.Sign() > 0 && n.Cmp(big.NewInt(1_000_000_000)) < 0 {
+		// PHX V2 compounds an hourly ratio. Use exponentiation of integers,
+		// keeping full precision until the final percentage is displayed.
+		base := big.NewInt(1_000_000_000)
+		hours := big.NewInt(365 * 24)
+		num := new(big.Int).Exp(new(big.Int).Add(n, base), hours, nil)
+		den := new(big.Int).Exp(base, hours, nil)
+		num.Sub(num, den).Mul(num, big.NewInt(100))
+		v := formatRat(new(big.Rat).SetFrac(num, den), 2)
+		annual = AnnualizedRate{Percent: &v, Kind: "apy", FeeBasis: "gross"}
+	}
+	share := big.NewRat(1, 1)
+	apply := func(n *big.Int, den int64) bool {
+		if n == nil || n.Sign() < 0 || n.Cmp(big.NewInt(den)) > 0 {
+			return false
+		}
+		share.Mul(share, new(big.Rat).SetFrac(n, big.NewInt(den)))
+		return true
+	}
+	if !apply(core.Share, 10000) || !apply(core.BridgeShare, 1_000_000_000) || (p.Type == pospool.Standard && !apply(es.Share, 10000)) {
+		return annual, nil
+	}
+	fee := new(big.Rat).Sub(big.NewRat(1, 1), share)
+	v := formatRat(fee.Mul(fee, big.NewRat(100, 1)), 18)
+	return annual, &v
+}
