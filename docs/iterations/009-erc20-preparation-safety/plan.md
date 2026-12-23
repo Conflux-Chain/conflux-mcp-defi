@@ -163,5 +163,5 @@ git diff --check
 ```
 
 - [x] 已自审并完成独立评审。补测目标模拟超时，隐藏实网测试中的上游错误详情，独立复核零额度授权。两网均已复验。
-- [ ] 向 `main` 提交一个草稿 PR，按[验收记录](../../standards/workflow.md#验收记录)列出版本、命令、网络、区块和逐项结果。区分模拟与实网样本，说明未验证项。设计调研不计入验收。
-- [ ] 用户批准 PR 和验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并，核对 `main` 提交标题中的真实 PR 编号与链接，再同步和清理分支。
+- [x] 已提交 [PR #18](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/18)，按[验收记录](../../standards/workflow.md#验收记录)列出版本、命令、网络、区块和逐项结果，区分模拟与实网样本并说明未验证项。
+- [ ] 用户批准 PR 和验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并，核对 `main` 提交标题中的 `(#18)` 和对应链接，再同步和清理分支。
