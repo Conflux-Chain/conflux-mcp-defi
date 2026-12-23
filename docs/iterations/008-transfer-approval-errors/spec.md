@@ -1,6 +1,6 @@
 # 008 · 转账与授权失败提示
 
-已确认 · [PRD](../../PRD.md#转账) · [转账](../003-transfers/spec.md#转账准备) · [授权](../004-erc20-approvals/spec.md#授权交易准备)
+已确认 · [Design](design.md) · [PRD](../../PRD.md#转账) · [转账](../003-transfers/spec.md#转账准备) · [授权](../004-erc20-approvals/spec.md#授权交易准备)
 
 用户在 eSpace 主网和测试网准备转账、查询授权额度或准备授权交易时，能从失败提示了解原因和下一步操作。
 
