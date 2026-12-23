@@ -86,13 +86,13 @@ func (s *ApprovalService) PrepareERC20Approval(ctx context.Context, chainID int,
 		return ApprovalPreparation{}, errors.New("cannot encode ERC-20 approval")
 	}
 	tx := evmTransaction{From: owner.Hex(), To: token.Hex(), Data: data}
-	gas, gasPrice, reservedFee, estimateErr := estimateFee(ctx, s.source, chainID, tx)
-	if estimateErr != nil {
+	gas, gasPrice, reservedFee, err := simulateAndEstimateERC20(ctx, s.source, chainID, tx)
+	if err != nil {
 		var revert *infrarpc.RevertError
-		if currentAllowance.Sign() > 0 && targetAllowance.Sign() > 0 && currentAllowance.Cmp(targetAllowance) != 0 && errors.As(estimateErr, &revert) {
+		if currentAllowance.Sign() > 0 && targetAllowance.Sign() > 0 && currentAllowance.Cmp(targetAllowance) != 0 && errors.As(err, &revert) {
 			return ApprovalPreparation{}, s.adjustmentError(ctx, chainID, tx, spender, revert.Data)
 		}
-		return ApprovalPreparation{}, feeError(estimateErr)
+		return ApprovalPreparation{}, erc20PreparationError(err)
 	}
 	native, err := nativeBalance(ctx, s.source, chainID, owner)
 	if err != nil {
@@ -105,7 +105,7 @@ func (s *ApprovalService) PrepareERC20Approval(ctx context.Context, chainID int,
 		ChainID: chainID, Owner: owner.Hex(), Token: token.Hex(), Spender: spender.Hex(),
 		CurrentAllowance: currentAllowance.String(), TargetAllowance: targetAllowance.String(),
 		FeeEstimate:   TransferFeeEstimate{Gas: gas.String(), GasPrice: gasPrice.String(), ReservedFee: reservedFee.String()},
-		WalletRequest: WalletRequest{Method: "eth_sendTransaction", Params: []WalletTransaction{{From: owner.Hex(), To: token.Hex(), Data: data}}},
+		WalletRequest: tx.walletRequest(),
 		QueriedAt:     s.now().UTC().Format(time.RFC3339Nano),
 	}, nil
 }

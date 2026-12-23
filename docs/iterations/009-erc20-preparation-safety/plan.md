@@ -92,11 +92,11 @@ func TestTransferRejectsFalseBeforeGas(t *testing.T) {
 
 ### 3. 授权模拟与撤销诊断
 
-- [ ] 在 `internal/service/approval_test.go` 和 `cmd/defi-mcp/transfer_approval_mcp_test.go` 中按完整 calldata 或调用顺序区分目标授权与追加的撤销探测。覆盖首次设置、非零调整、同额设置、主动撤销。验证每种操作都模拟且不查代币余额。
-- [ ] 逐类验证目标授权返回 `false`、空值、异常编码或超时时无钱包请求、无估费和撤销建议。分别在模拟和估算 Gas 阶段注入回退，覆盖明确要求归零、其他已知原因和原因不明的拒绝。对照成功响应的 `0x` 与回退数据的 `0x`，核对[追加调用条件及次数](design.md#非零授权调整)。
-- [ ] 运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run 'Approval|Allowance|WallFreeX|Swap'`，确认原流程忽略目标授权的返回值。
-- [ ] 修改 `internal/service/approval.go`，目标模拟和估费共用同一套回退判定。仅符合条件时调用 `adjustmentError`。探测失败不得递归探测。同步 `cmd/defi-mcp/swap_mcp_test.go` 的模拟节点，对 `approve` 返回标准 `true`，保持原额度直至测试显式切换状态。
-- [ ] 复跑，逐字段比对模拟、估费与钱包请求的 `from`、`to`、`data`。检查零额度 ABI、错误脱敏、共享 25 秒时限，以及 Swappi 和 WallFreeX 授权后重新准备兑换。提交 `feat: 模拟 ERC-20 授权并复用撤销诊断`。
+- [x] 在 `internal/service/approval_test.go` 和 `cmd/defi-mcp/transfer_approval_mcp_test.go` 中按完整 calldata 或调用顺序区分目标授权与追加的撤销探测。覆盖首次设置、非零调整、同额设置、主动撤销。验证每种操作都模拟且不查代币余额。
+- [x] 逐类验证目标授权返回 `false`、空值、异常编码或超时时无钱包请求、无估费和撤销建议。分别在模拟和估算 Gas 阶段注入回退，覆盖明确要求归零、其他已知原因和原因不明的拒绝。对照成功响应的 `0x` 与回退数据的 `0x`，核对[追加调用条件及次数](design.md#非零授权调整)。
+- [x] 运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run 'Approval|Allowance|WallFreeX|Swap'`，确认原流程忽略目标授权的返回值。
+- [x] 修改 `internal/service/approval.go`，目标模拟和估费共用同一套回退判定。仅符合条件时调用 `adjustmentError`。探测失败不得递归探测。同步 `cmd/defi-mcp/swap_mcp_test.go` 的模拟节点，对 `approve` 返回标准 `true`，保持原额度直至测试显式切换状态。
+- [x] 复跑，逐字段比对模拟、估费与钱包请求的 `from`、`to`、`data`。检查零额度 ABI、错误脱敏、共享 25 秒时限，以及 Swappi 和 WallFreeX 授权后重新准备兑换。提交 `feat: 模拟 ERC-20 授权并复用撤销诊断`。
 
 <details><summary>非零调整不因空返回触发撤销探测</summary>
 

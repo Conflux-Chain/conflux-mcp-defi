@@ -235,15 +235,8 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 			GasPrice:    gasPrice.String(),
 			ReservedFee: reservedFee.String(),
 		},
-		WalletRequest: WalletRequest{
-			Method: "eth_sendTransaction",
-			Params: []WalletTransaction{{
-				From: transaction.From,
-				To:   transaction.To,
-				Data: transaction.Data,
-			}},
-		},
-		QueriedAt: s.now().UTC().Format(time.RFC3339Nano),
+		WalletRequest: transaction.walletRequest(),
+		QueriedAt:     s.now().UTC().Format(time.RFC3339Nano),
 	}, nil
 }
 

@@ -23,6 +23,10 @@ type evmTransaction struct {
 	Data  string `json:"data,omitempty"`
 }
 
+func (tx evmTransaction) walletRequest() WalletRequest {
+	return WalletRequest{Method: "eth_sendTransaction", Params: []WalletTransaction{WalletTransaction(tx)}}
+}
+
 func estimateFee(
 	ctx context.Context,
 	source infrarpc.Caller,

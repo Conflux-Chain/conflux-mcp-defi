@@ -143,6 +143,8 @@ func (r *mcpSwapRPC) Call(_ context.Context, id int, method string, result any, 
 			if r.fault == "balance" {
 				raw = fmt.Sprintf("0x%064x", 999)
 			}
+		case "0x095ea7b3":
+			raw = fmt.Sprintf("0x%064x", 1)
 		case "0xdd62ed3e":
 			if r.fault == "allowance" {
 				return errors.New("sensitive allowance error")
