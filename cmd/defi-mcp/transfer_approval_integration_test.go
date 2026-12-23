@@ -79,12 +79,21 @@ func TestTransferApprovalReadOnlyIntegration(t *testing.T) {
 	})
 }
 
-// A public balance can change between the independent read and MCP's read.
 func checkLiveShortfall(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, args map[string]any, want string, read func() *big.Int) {
+	t.Helper()
+	checkStableShortfall(t, ctx, session, name, args, read, func(balance *big.Int) string {
+		args["amount"] = new(big.Int).Add(balance, big.NewInt(10)).String()
+		return want
+	})
+}
+
+// Balance, gas or price can change between independent reads and MCP's read.
+// Retry only a changed observation, never a mismatch on a stable sample.
+func checkStableShortfall(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, args map[string]any, read func() *big.Int, expect func(*big.Int) string) {
 	t.Helper()
 	for range 3 {
 		before := read()
-		args["amount"] = new(big.Int).Add(before, big.NewInt(10)).String()
+		want := expect(before)
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		if err != nil {
 			t.Fatal(err)
@@ -99,10 +108,10 @@ func checkLiveShortfall(t *testing.T, ctx context.Context, session *mcp.ClientSe
 		if !ok || !strings.Contains(block.Text, want) || strings.Contains(block.Text, "walletRequest") {
 			t.Fatalf("%s expected shortfall %q", name, want)
 		}
-		t.Logf("%s balance=%s amount=%s hint=%s", name, before, args["amount"], block.Text)
+		t.Logf("chainId=%v %s reference=%s amount=%s hint=%s", args["chainId"], name, before, args["amount"], block.Text)
 		return
 	}
-	t.Fatal("no stable balance sample for", name)
+	t.Fatal("no stable sample for", name)
 }
 
 // A public address without CFX exercises the full network fee shortfall.
@@ -130,17 +139,20 @@ func checkLiveFeeShortfalls(t *testing.T, ctx context.Context, session *mcp.Clie
 		if tc.name == "prepare_erc20_approval" {
 			args = map[string]any{"chainId": r.id, "owner": emptyFeeOwner, "token": token, "spender": transferTo, "amount": "0"}
 		}
-		var gas, price hexutil.Big
-		if err := r.Call(ctx, r.id, "eth_estimateGas", &gas, tx); err != nil {
-			t.Fatal(err)
+		readFee := func() *big.Int {
+			var gas, price hexutil.Big
+			if err := r.Call(ctx, r.id, "eth_estimateGas", &gas, tx); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Call(ctx, r.id, "eth_gasPrice", &price); err != nil {
+				t.Fatal(err)
+			}
+			cost := new(big.Int).Mul(gas.ToInt(), price.ToInt())
+			margin := new(big.Int).Div(new(big.Int).Add(cost, big.NewInt(4)), big.NewInt(5))
+			return new(big.Int).Add(cost, margin)
 		}
-		if err := r.Call(ctx, r.id, "eth_gasPrice", &price); err != nil {
-			t.Fatal(err)
-		}
-		cost := new(big.Int).Mul(gas.ToInt(), price.ToInt())
-		margin := new(big.Int).Div(new(big.Int).Add(cost, big.NewInt(4)), big.NewInt(5))
-		want := new(big.Int).Add(cost, margin)
-		checkMCPError(t, ctx, session, tc.name, args, "short by "+want.String()+" Drip")
-		t.Logf("chainId=%d %s gas=%s price=%s fee shortfall=%s Drip", r.id, tc.name, gas.ToInt(), price.ToInt(), want)
+		checkStableShortfall(t, ctx, session, tc.name, args, readFee, func(fee *big.Int) string {
+			return "short by " + fee.String() + " Drip"
+		})
 	}
 }

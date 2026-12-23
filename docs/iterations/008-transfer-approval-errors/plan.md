@@ -155,7 +155,7 @@ func TestApprovalInvalidSpenderHint(t *testing.T) {
 ### 5. 两网只读验收与 PR
 
 - [x] 新增 `cmd/defi-mcp/transfer_approval_integration_test.go`，使用 `integration` 标签，复用 `bothNetworks`、`readOnlyRPC` 和标准 MCP 客户端。核实链 ID、区块和合约代码。分别从链上 CFX 与代币余额加 10 构造不足样本，核对差额与单位。用无代码地址验证合约检查，查询真实额度并只读准备零额度授权。余额变化时重新取样。
-- [ ] 从仓库根目录执行[本地 CI](../../../.github/workflows/ci.yml)和集成测试。格式、模块和差异检查应无输出，其他命令应通过。逐条检查跳过原因。
+- [x] 从仓库根目录执行[本地 CI](../../../.github/workflows/ci.yml)和集成测试。格式、模块和差异检查应无输出，其他命令应通过。逐条检查跳过原因。
 
 ```sh
 gofmt -l .
