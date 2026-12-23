@@ -126,11 +126,11 @@ func TestApprovalProbeSucceeded(t *testing.T) {
 
 ### 4. 通过标准 MCP 客户端核对提示
 
-- [ ] 在 `cmd/defi-mcp/transfer_mcp_test.go` 和 `approval_mcp_test.go` 替换旧通用提示断言。复用 `servicesMCPClient`、`checkMCPError`，逐项覆盖前述失败路径。用 `sensitive` 标记未知键、输入值、RPC 消息和回退原文，验证均不回显。
-- [ ] 用 `httptest.NewServer` 模拟 JSON-RPC 节点，接入生产用的 `infrarpc.NewClient`。从 MCP 入口验证错误码 3 与普通节点故障产生不同提示，检查额外调用次数，避免模拟直接返回 Service 已分类的错误。
-- [ ] 运行 `go test -count=1 ./cmd/defi-mcp -run 'Transfer|Approval|Allowance'`，确认当前中间件隐藏了具体原因。缺参、错类型、不支持的网络、零地址和非法金额均须在 RPC 前失败。
-- [ ] 修改 `internal/mcp/transfer.go`、`approval.go`、`server.go`，移除 `transferErrors` 及注册。SDK 校验失败按声明的字段和格式提示，四个工具的业务结果经 `PublicPreparationError` 和 `serviceResult` 返回。未知错误只提供安全重试提示。
-- [ ] 复跑并执行 `go test -count=1 ./cmd/defi-mcp`。对照[工具规范](../../standards/mcp-tool-spec.md#验收)核对发现结果、只读标记、成功 JSON 一致性及失败无钱包请求。提交 `fix: 通过 MCP 返回脱敏的转账与授权失败提示`。
+- [x] 在 `cmd/defi-mcp/transfer_mcp_test.go` 和 `approval_mcp_test.go` 替换旧通用提示断言。复用 `servicesMCPClient`、`checkMCPError`，逐项覆盖前述失败路径。用 `sensitive` 标记未知键、输入值、RPC 消息和回退原文，验证均不回显。
+- [x] 用 `httptest.NewServer` 模拟 JSON-RPC 节点，接入生产用的 `infrarpc.NewClient`。从 MCP 入口验证错误码 3 与普通节点故障产生不同提示，检查额外调用次数，避免模拟直接返回 Service 已分类的错误。
+- [x] 运行 `go test -count=1 ./cmd/defi-mcp -run 'Transfer|Approval|Allowance'`，确认当前中间件隐藏了具体原因。缺参、错类型、不支持的网络、零地址和非法金额均须在 RPC 前失败。
+- [x] 修改 `internal/mcp/transfer.go`、`approval.go`、`server.go`，移除 `transferErrors` 及注册。SDK 校验失败按声明的字段和格式提示，四个工具的业务结果经 `PublicPreparationError` 和 `serviceResult` 返回。未知错误只提供安全重试提示。
+- [x] 复跑并执行 `go test -count=1 ./cmd/defi-mcp`。对照[工具规范](../../standards/mcp-tool-spec.md#验收)核对发现结果、只读标记、成功 JSON 一致性及失败无钱包请求。提交 `fix: 通过 MCP 返回脱敏的转账与授权失败提示`。
 
 <details><summary>工具结果与标准客户端测试</summary>
 

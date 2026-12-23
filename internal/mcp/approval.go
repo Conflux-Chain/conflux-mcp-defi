@@ -70,47 +70,45 @@ func registerERC20ApprovalTool(server *mcp.Server, approvalService *service.Appr
 func getERC20Allowance(approvalService *service.ApprovalService) func(context.Context, *mcp.CallToolRequest, erc20AllowanceInput) (*mcp.CallToolResult, service.ERC20Allowance, error) {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in erc20AllowanceInput) (*mcp.CallToolResult, service.ERC20Allowance, error) {
 		if approvalService == nil {
-			return nil, service.ERC20Allowance{}, errors.New("approval service unavailable")
+			return preparationResult(service.ERC20Allowance{}, errors.New("approval service unavailable"))
 		}
 		owner, token, spender, err := parseApprovalAddresses(in.Owner, in.Token, in.Spender)
 		if err != nil {
 			return nil, service.ERC20Allowance{}, err
 		}
-		output, err := approvalService.GetERC20Allowance(ctx, in.ChainID, owner, token, spender)
-		return nil, output, err
+		return preparationResult(approvalService.GetERC20Allowance(ctx, in.ChainID, owner, token, spender))
 	}
 }
 
 func prepareERC20Approval(approvalService *service.ApprovalService) func(context.Context, *mcp.CallToolRequest, erc20ApprovalInput) (*mcp.CallToolResult, service.ApprovalPreparation, error) {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in erc20ApprovalInput) (*mcp.CallToolResult, service.ApprovalPreparation, error) {
 		if approvalService == nil {
-			return nil, service.ApprovalPreparation{}, errors.New("approval service unavailable")
+			return preparationResult(service.ApprovalPreparation{}, errors.New("approval service unavailable"))
 		}
 		owner, token, spender, err := parseApprovalAddresses(in.Owner, in.Token, in.Spender)
 		if err != nil {
 			return nil, service.ApprovalPreparation{}, err
 		}
-		amount, err := parseAmount(in.Amount, false)
+		amount, err := preparationAmount(in.Amount, prepareERC20ApprovalTool)
 		if err != nil {
 			return nil, service.ApprovalPreparation{}, err
 		}
-		output, err := approvalService.PrepareERC20Approval(ctx, in.ChainID, owner, token, spender, amount)
-		return nil, output, err
+		return preparationResult(approvalService.PrepareERC20Approval(ctx, in.ChainID, owner, token, spender, amount))
 	}
 }
 
 func parseApprovalAddresses(owner, token, spender string) (common.Address, common.Address, common.Address, error) {
-	ownerAddress, err := parseEVMAddress(owner)
+	ownerAddress, err := preparationAddress("owner", owner)
 	if err != nil {
-		return common.Address{}, common.Address{}, common.Address{}, errors.New("invalid owner, token or spender address")
+		return common.Address{}, common.Address{}, common.Address{}, err
 	}
-	tokenAddress, err := parseEVMAddress(token)
+	tokenAddress, err := preparationAddress("token", token)
 	if err != nil {
-		return common.Address{}, common.Address{}, common.Address{}, errors.New("invalid owner, token or spender address")
+		return common.Address{}, common.Address{}, common.Address{}, err
 	}
-	spenderAddress, err := parseEVMAddress(spender)
+	spenderAddress, err := preparationAddress("spender", spender)
 	if err != nil {
-		return common.Address{}, common.Address{}, common.Address{}, errors.New("invalid owner, token or spender address")
+		return common.Address{}, common.Address{}, common.Address{}, err
 	}
 	return ownerAddress, tokenAddress, spenderAddress, nil
 }

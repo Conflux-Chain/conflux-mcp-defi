@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 
@@ -72,55 +73,52 @@ func registerERC20TransferTool(server *mcp.Server, transferService *service.Tran
 func prepareCFXTransfer(transferService *service.TransferService) func(context.Context, *mcp.CallToolRequest, cfxTransferInput) (*mcp.CallToolResult, service.TransferPreparation, error) {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in cfxTransferInput) (*mcp.CallToolResult, service.TransferPreparation, error) {
 		if transferService == nil {
-			return nil, service.TransferPreparation{}, errors.New("transfer service unavailable")
+			return preparationResult(service.TransferPreparation{}, errors.New("transfer service unavailable"))
 		}
 		from, to, err := parseTransferAddresses(in.From, in.To)
 		if err != nil {
 			return nil, service.TransferPreparation{}, err
 		}
 		if in.Amount == "all" {
-			output, err := transferService.PrepareCFXTransferAll(ctx, in.ChainID, from, to)
-			return nil, output, err
+			return preparationResult(transferService.PrepareCFXTransferAll(ctx, in.ChainID, from, to))
 		}
-		amount, err := parseAmount(in.Amount, false)
+		amount, err := preparationAmount(in.Amount, prepareCFXTransferTool)
 		if err != nil {
 			return nil, service.TransferPreparation{}, err
 		}
-		output, err := transferService.PrepareCFXTransfer(ctx, in.ChainID, from, to, amount)
-		return nil, output, err
+		return preparationResult(transferService.PrepareCFXTransfer(ctx, in.ChainID, from, to, amount))
 	}
 }
 
 func prepareERC20Transfer(transferService *service.TransferService) func(context.Context, *mcp.CallToolRequest, erc20TransferInput) (*mcp.CallToolResult, service.TransferPreparation, error) {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in erc20TransferInput) (*mcp.CallToolResult, service.TransferPreparation, error) {
 		if transferService == nil {
-			return nil, service.TransferPreparation{}, errors.New("transfer service unavailable")
+			return preparationResult(service.TransferPreparation{}, errors.New("transfer service unavailable"))
 		}
 		from, to, err := parseTransferAddresses(in.From, in.To)
 		if err != nil {
 			return nil, service.TransferPreparation{}, err
 		}
-		token, err := parseEVMAddress(in.Token)
-		if err != nil {
-			return nil, service.TransferPreparation{}, errors.New("invalid token address")
-		}
-		amount, err := parseAmount(in.Amount, false)
+		token, err := preparationAddress("token", in.Token)
 		if err != nil {
 			return nil, service.TransferPreparation{}, err
 		}
-		output, err := transferService.PrepareERC20Transfer(ctx, in.ChainID, from, to, token, amount)
-		return nil, output, err
+		amount, err := preparationAmount(in.Amount, prepareERC20TransferTool)
+		if err != nil {
+			return nil, service.TransferPreparation{}, err
+		}
+		return preparationResult(transferService.PrepareERC20Transfer(ctx, in.ChainID, from, to, token, amount))
 	}
 }
 
 func parseTransferAddresses(from, to string) (common.Address, common.Address, error) {
-	fromAddress, err := parseEVMAddress(from)
+	fromAddress, err := preparationAddress("from", from)
 	if err != nil {
-		return common.Address{}, common.Address{}, errors.New("invalid sender or recipient address")
+		return common.Address{}, common.Address{}, err
 	}
-	toAddress, err := parseEVMAddress(to)
+	toAddress, err := preparationAddress("to", to)
 	if err != nil {
-		return common.Address{}, common.Address{}, errors.New("invalid sender or recipient address")
+		return common.Address{}, common.Address{}, err
 	}
 	return fromAddress, toAddress, nil
 }
@@ -151,21 +149,36 @@ func parseAmount(value string, allowAll bool) (*big.Int, error) {
 	return amount, nil
 }
 
-func transferErrors(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		result, err := next(ctx, method, req)
-		call, ok := req.(*mcp.CallToolRequest)
-		if err != nil || !ok {
-			return result, err
-		}
-		switch call.Params.Name {
-		case prepareCFXTransferTool, prepareERC20TransferTool, getERC20AllowanceTool, prepareERC20ApprovalTool:
-		default:
-			return result, err
-		}
-		if response, ok := result.(*mcp.CallToolResult); ok && response.IsError {
-			response.Content = []mcp.Content{&mcp.TextContent{Text: "Check chainId, addresses, amount and network availability. The service never signs or broadcasts transactions."}}
-		}
-		return result, nil
+func preparationResult[T any](out T, err error) (*mcp.CallToolResult, T, error) {
+	return serviceResult(out, service.PublicPreparationError(err))
+}
+
+func preparationAddress(field, value string) (common.Address, error) {
+	address, err := parseEVMAddress(value)
+	if err != nil || address == (common.Address{}) {
+		return common.Address{}, serviceToolError{addressHint(field)}
 	}
+	return address, nil
+}
+
+func addressHint(field string) error {
+	return fmt.Errorf("Pass %s as a nonzero 20-byte address with a 0x prefix.", field)
+}
+
+func amountHint(tool string) error {
+	if tool == prepareCFXTransferTool {
+		return errors.New("Pass amount as a non-negative decimal integer string in Drip or use all.")
+	}
+	return errors.New("Pass amount as a non-negative decimal integer string in token minimum units (uint256).")
+}
+
+func preparationAmount(value, tool string) (*big.Int, error) {
+	if len(strings.TrimLeft(value, "0")) > 78 {
+		return nil, serviceToolError{amountHint(tool)}
+	}
+	amount, err := parseAmount(value, false)
+	if err != nil || amount.BitLen() > 256 {
+		return nil, serviceToolError{amountHint(tool)}
+	}
+	return amount, nil
 }
