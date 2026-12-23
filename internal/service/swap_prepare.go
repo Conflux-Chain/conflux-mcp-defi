@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +16,8 @@ import (
 )
 
 type SwapPreparation struct {
-	SwapQuoteResult
+	ChainID int `json:"chainId"`
+	SwapOffer
 	Status            string                `json:"status"`
 	From              string                `json:"from"`
 	SlippageBps       int                   `json:"slippageBps"`
@@ -57,15 +56,16 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 	if slippageBps < 0 || slippageBps > 5000 {
 		return SwapPreparation{}, errors.New("slippageBps must be between 0 and 5000")
 	}
-	req, prior, err := quote.request(d)
+	req, prior, err := quote.request()
 	if err != nil {
 		return SwapPreparation{}, err
 	}
-	fresh, err := s.QuoteSwap(ctx, req)
+	list, err := s.QuoteSwap(ctx, req)
 	if err != nil {
 		return SwapPreparation{}, err
 	}
-	out := SwapPreparation{SwapQuoteResult: fresh, From: from.Hex(), SlippageBps: slippageBps}
+	fresh := list.Quotes[0]
+	out := SwapPreparation{ChainID: chainID, SwapOffer: fresh, From: from.Hex(), SlippageBps: slippageBps}
 	switch {
 	case slippageBps < 5:
 		out.Warnings = append(out.Warnings, SwapWarning{Type: "low_slippage", Message: "This low slippage tolerance makes the swap more likely to fail."})
@@ -118,7 +118,7 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 		NativeIn: req.TokenIn == "CFX", NativeOut: req.TokenOut == "CFX", ExactIn: exactIn,
 		Fixed: fixed, Limit: limit, Recipient: from, Deadline: out.Deadline,
 	}
-	for _, token := range fresh.Quote.Path {
+	for _, token := range fresh.Routes[0].Path {
 		swap.Path = append(swap.Path, common.HexToAddress(token))
 	}
 	data, err := swap.Encode()
@@ -147,8 +147,7 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 	return out, nil
 }
 
-// Validate the returned quote's shape, but never use its path or block for execution.
-func (q SwapQuote) request(d swappi.Deployment) (SwapQuoteRequest, *big.Int, error) {
+func (q SwapQuote) request() (SwapQuoteRequest, *big.Int, error) {
 	req := SwapQuoteRequest{ChainID: q.ChainID, TokenIn: q.TokenIn, TokenOut: q.TokenOut}
 	if (q.AmountIn == "") == (q.AmountOut == "") {
 		return req, nil, errors.New("quote must specify exactly one of amountIn or amountOut")
@@ -161,29 +160,6 @@ func (q SwapQuote) request(d swappi.Deployment) (SwapQuoteRequest, *big.Int, err
 	quoted := swapAmount(q.QuotedAmount)
 	if req.AmountIn == nil && req.AmountOut == nil || quoted == nil {
 		return req, nil, errors.New("quote amounts must be positive uint256 decimal integers")
-	}
-	var hash common.Hash
-	if _, err := strconv.ParseUint(q.BlockNumber, 10, 64); err != nil || hash.UnmarshalText([]byte(q.BlockHash)) != nil || hash == (common.Hash{}) {
-		return req, nil, errors.New("invalid quote block number or hash")
-	}
-	if len(q.Path) < 2 || len(q.Path) > 4 {
-		return req, nil, errors.New("invalid quote path length")
-	}
-	var path []common.Address
-	for _, token := range q.Path {
-		a := swapToken(token, d.WCFX)
-		if token == "CFX" || a == (common.Address{}) || slices.Contains(path, a) {
-			return req, nil, errors.New("invalid quote path, request a new quote")
-		}
-		path = append(path, a)
-	}
-	if path[0] != swapToken(q.TokenIn, d.WCFX) || path[len(path)-1] != swapToken(q.TokenOut, d.WCFX) {
-		return req, nil, errors.New("quote path must match tokenIn and tokenOut")
-	}
-	for _, mid := range path[1 : len(path)-1] {
-		if !slices.Contains(d.Candidates, mid) {
-			return req, nil, errors.New("invalid quote path for this chainId")
-		}
 	}
 	return req, quoted, nil
 }

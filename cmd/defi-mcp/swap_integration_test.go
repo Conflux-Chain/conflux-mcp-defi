@@ -134,7 +134,7 @@ func TestSwapReadOnlyIntegration(t *testing.T) {
 				for _, method := range []string{pair.exactIn, pair.exactOut} {
 					p := r.prepare(t, session, pair.in, pair.out, field, amount)
 					field, amount = "amountOut", p.Quote.QuotedAmount
-					if len(p.Quote.Path) == 2 {
+					if len(p.Routes[0].Path) == 2 {
 						direct++
 					} else {
 						routed++
@@ -155,21 +155,25 @@ func TestSwapReadOnlyIntegration(t *testing.T) {
 				p.RequiredAllowance != approvalAmount || units(t, p.CurrentAllowance).Cmp(units(t, approvalAmount)) >= 0 {
 				t.Fatalf("unexpected approval result for public account: %+v", p)
 			}
-			t.Logf("block=%s allowance=%s approvalArgs=%+v", p.Quote.BlockNumber, p.CurrentAllowance, *p.ApprovalArgs)
+			t.Logf("block=%s allowance=%s approvalArgs=%+v", p.BlockNumber, p.CurrentAllowance, *p.ApprovalArgs)
 		})
 	})
 }
 
 func (r readOnlyRPC) prepare(t *testing.T, session *mcp.ClientSession, in, out, field, amount string) service.SwapPreparation {
 	t.Helper()
-	q := liveTool[service.SwapQuoteResult](t, session, "quote_swap", map[string]any{
+	list := liveTool[service.SwapQuotes](t, session, "quote_swap", map[string]any{
 		"chainId": r.id, "tokenIn": in, "tokenOut": out, field: amount,
 	})
-	if q.ChainID != r.id || q.Quote.ChainID != r.id || q.Quote.DEX != "swappi" || q.Quote.TokenIn != in || q.Quote.TokenOut != out ||
+	if list.ChainID != r.id || len(list.Quotes) != 1 {
+		t.Fatal(list)
+	}
+	q := list.Quotes[0]
+	if q.Quote.ChainID != r.id || q.Quote.DEX != "swappi" || q.Quote.TokenIn != in || q.Quote.TokenOut != out ||
 		(field == "amountIn" && q.Quote.AmountIn != amount) || (field == "amountOut" && q.Quote.AmountOut != amount) {
 		t.Fatalf("unexpected quote: %+v", q)
 	}
-	r.checkRouter(t, q.Quote)
+	r.checkRouter(t, q)
 	for range 3 {
 		p := liveTool[service.SwapPreparation](t, session, "prepare_swap", map[string]any{
 			"chainId": r.id, "from": publicOwner, "slippageBps": 50, "quote": q.Quote,
@@ -178,9 +182,7 @@ func (r readOnlyRPC) prepare(t *testing.T, session *mcp.ClientSession, in, out, 
 			p.Quote.TokenIn != in || p.Quote.TokenOut != out || p.Quote.AmountIn != q.Quote.AmountIn || p.Quote.AmountOut != q.Quote.AmountOut {
 			t.Fatalf("unexpected preview: %+v", p)
 		}
-		if !reflect.DeepEqual(p.Quote, q.Quote) {
-			r.checkRouter(t, p.Quote)
-		}
+		r.checkRouter(t, p.SwapOffer)
 		if (p.Status == "quote_updated") != (p.Quote.QuotedAmount != q.Quote.QuotedAmount) {
 			t.Fatalf("inconsistent recheck: was %s, now %+v", q.Quote.QuotedAmount, p)
 		}
@@ -190,7 +192,7 @@ func (r readOnlyRPC) prepare(t *testing.T, session *mcp.ClientSession, in, out, 
 		if p.WalletRequest != nil {
 			t.Fatal("changed quote produced a wallet request")
 		}
-		q = p.SwapQuoteResult // Simulate accepting the updated quote for a read-only preview.
+		q = p.SwapOffer // Simulate accepting the updated quote for a read-only preview.
 	}
 	t.Fatal("quote changed on three consecutive rechecks")
 	return service.SwapPreparation{}
@@ -218,8 +220,12 @@ func abiArgs(t *testing.T, inputs ...string) abi.Arguments {
 	return args
 }
 
-func routerPath(t *testing.T, q service.SwapQuote, wcfx common.Address) []common.Address {
+func routerPath(t *testing.T, offer service.SwapOffer, wcfx common.Address) []common.Address {
 	t.Helper()
+	q := offer.Quote
+	if len(offer.Routes) != 1 {
+		t.Fatal(offer)
+	}
 	endpoint := func(token string) common.Address {
 		if token == "CFX" {
 			return wcfx
@@ -227,7 +233,7 @@ func routerPath(t *testing.T, q service.SwapQuote, wcfx common.Address) []common
 		return common.HexToAddress(token)
 	}
 	var path []common.Address
-	for _, token := range q.Path {
+	for _, token := range offer.Routes[0].Path {
 		path = append(path, common.HexToAddress(token))
 	}
 	if len(path) < 2 || len(path) > 4 || path[0] != endpoint(q.TokenIn) || path[len(path)-1] != endpoint(q.TokenOut) {
@@ -238,16 +244,17 @@ func routerPath(t *testing.T, q service.SwapQuote, wcfx common.Address) []common
 
 // The MCP quote exposes the two endpoints. Independently read the full Router
 // array and compare every intermediate amount with a separate single-hop call.
-func (r readOnlyRPC) checkRouter(t *testing.T, q service.SwapQuote) {
+func (r readOnlyRPC) checkRouter(t *testing.T, offer service.SwapOffer) {
+	q := offer.Quote
 	t.Helper()
 	d, _ := swappi.DeploymentFor(r.id)
-	name, fixed, quoted := "getAmountsOut", q.AmountIn, len(q.Path)-1
+	name, fixed, quoted := "getAmountsOut", q.AmountIn, len(offer.Routes[0].Path)-1
 	if q.AmountOut != "" {
 		name, fixed, quoted = "getAmountsIn", q.AmountOut, 0
 	}
-	path := routerPath(t, q, d.WCFX)
+	path := routerPath(t, offer, d.WCFX)
 	method := abi.NewMethod(name, name, abi.Function, "view", true, false, abiArgs(t, "uint256", "address[]"), abiArgs(t, "uint256[]"))
-	block := rpc.BlockNumberOrHashWithHash(common.HexToHash(q.BlockHash), true)
+	block := rpc.BlockNumberOrHashWithHash(common.HexToHash(offer.BlockHash), true)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	read := func(amount *big.Int, path []common.Address) []*big.Int {
@@ -258,7 +265,7 @@ func (r readOnlyRPC) checkRouter(t *testing.T, q service.SwapQuote) {
 		call := map[string]string{"to": d.Router.Hex(), "data": hexutil.Encode(append(method.ID, args...))}
 		var result hexutil.Bytes
 		if err := r.Call(ctx, r.id, "eth_call", &result, call, block); err != nil {
-			t.Fatalf("independent %s at %s failed (%T)", name, q.BlockHash, err)
+			t.Fatalf("independent %s at %s failed (%T)", name, offer.BlockHash, err)
 		}
 		decoded, err := method.Outputs.Unpack(result)
 		if err != nil || len(decoded) != 1 || len(decoded[0].([]*big.Int)) != len(path) {
@@ -281,7 +288,7 @@ func (r readOnlyRPC) checkRouter(t *testing.T, q service.SwapQuote) {
 			}
 		}
 	}
-	t.Logf("chainId=%d block=%s hash=%s %s path=%v amounts=%v", r.id, q.BlockNumber, q.BlockHash, name, q.Path, amounts)
+	t.Logf("chainId=%d block=%s hash=%s %s path=%v amounts=%v", r.id, offer.BlockNumber, offer.BlockHash, name, offer.Routes[0].Path, amounts)
 }
 
 func checkSwapPreview(t *testing.T, p service.SwapPreparation, method string) {
@@ -306,7 +313,7 @@ func checkSwapPreview(t *testing.T, p service.SwapPreparation, method string) {
 		t.Fatalf("unexpected slippage limits: %+v", p)
 	}
 	value := new(big.Int)
-	path := routerPath(t, q, d.WCFX)
+	path := routerPath(t, p.SwapOffer, d.WCFX)
 	types := []string{"uint256", "uint256", "address[]", "address", "uint256"}
 	want := []any{units(t, fixed), limit, path, common.HexToAddress(publicOwner), new(big.Int).SetUint64(p.Deadline)}
 	if q.TokenIn == "CFX" {
@@ -335,5 +342,5 @@ func checkSwapPreview(t *testing.T, p service.SwapPreparation, method string) {
 		t.Fatalf("%s args=%v want=%v err=%v", method, args, want, err)
 	}
 	t.Logf("ready block=%s %s in=%s out=%s limit=%s deadline=%d balance=%+v allowance=%s fee=%+v warnings=%v",
-		q.BlockNumber, method, in, out, limit, p.Deadline, *balance, p.CurrentAllowance, *fee, p.Warnings)
+		p.BlockNumber, method, in, out, limit, p.Deadline, *balance, p.CurrentAllowance, *fee, p.Warnings)
 }

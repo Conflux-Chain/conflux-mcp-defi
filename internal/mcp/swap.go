@@ -42,6 +42,11 @@ func requireSwapAmount(s *jsonschema.Schema) {
 func schemaWithQuote[T any]() *jsonschema.Schema {
 	s := chainSchema[T]()
 	quote := s.Properties["quote"]
+	if list := s.Properties["quotes"]; list != nil {
+		min := 1
+		list.MinItems = &min
+		quote = list.Items.Properties["quote"]
+	}
 	quote.Properties["chainId"].Enum = s.Properties["chainId"].Enum
 	requireSwapAmount(quote)
 	return s
@@ -54,9 +59,9 @@ func registerSwapTools(server *mcp.Server, swaps *service.SwapService) {
 		Name:         quoteSwapTool,
 		Description:  "Quote a Swappi swap on Conflux eSpace (chainId 1030 or 71). Use CFX or standard ERC-20 addresses and exactly one of amountIn or amountOut in minimum units. quotedAmount is the other amount. No wallet is required. Review the route, price impact and warnings. Quotes do not lock prices.",
 		InputSchema:  quote,
-		OutputSchema: schemaWithQuote[service.SwapQuoteResult](),
+		OutputSchema: schemaWithQuote[service.SwapQuotes](),
 		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in quoteSwapInput) (*mcp.CallToolResult, service.SwapQuoteResult, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in quoteSwapInput) (*mcp.CallToolResult, service.SwapQuotes, error) {
 		request := service.SwapQuoteRequest{ChainID: in.ChainID, TokenIn: in.TokenIn, TokenOut: in.TokenOut}
 		var err error
 		if in.AmountIn != "" {
@@ -65,7 +70,7 @@ func registerSwapTools(server *mcp.Server, swaps *service.SwapService) {
 			request.AmountOut, err = parseAmount(strings.TrimLeft(in.AmountOut, "0"), false)
 		}
 		if err != nil {
-			return nil, service.SwapQuoteResult{}, err
+			return nil, service.SwapQuotes{}, err
 		}
 		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
 		defer cancel()
