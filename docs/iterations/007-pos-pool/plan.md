@@ -253,9 +253,9 @@ func TestPoSClaimRejectsAmount(t *testing.T) {
 
 ### 7. 两网验收和 PR
 
-- [ ] 新增 `cmd/defi-mcp/pos_integration_test.go`，扩展 `transaction_integration_test.go`。使用 `integration` 构建标签，复用 `bothNetworks`、`readOnlyRPC` 和 `liveTool`。Core 读取独立校验 `1029` 及只读方法，禁止测试网访问主网。
-- [ ] 两网通过标准 MCP 客户端核对名单、个人仓位和总览，按相同区块独立查询余额及每池原始数据。使用公开地址验证估费和预览，只解码钱包请求。用历史交易核对执行状态、Trace、收据及 `gasFee`。
-- [ ] 对照 [CI](../../../.github/workflows/ci.yml) 运行下列命令。格式和差异检查应无输出，其余命令应成功。逐项核对集成测试跳过原因。
+- [x] 新增 `cmd/defi-mcp/pos_integration_test.go`，扩展 `transaction_integration_test.go`。使用 `integration` 构建标签，复用 `bothNetworks`、`readOnlyRPC` 和 `liveTool`。Core 读取独立校验 `1029` 及只读方法，禁止测试网访问主网。
+- [x] 两网通过标准 MCP 客户端核对名单、个人仓位和总览，按相同区块独立查询余额及每池原始数据。使用公开地址验证估费和预览，只解码钱包请求。用历史交易核对执行状态、Trace、收据及 `gasFee`。
+- [x] 对照 [CI](../../../.github/workflows/ci.yml) 运行下列命令。格式和差异检查应无输出，其余命令应成功。逐项核对集成测试跳过原因。
 
 ```sh
 gofmt -l .
@@ -267,7 +267,7 @@ go test -tags=integration -count=1 -v ./...
 git diff --check
 ```
 
-- [ ] 提交 `test: 补充 PoS Pool 和资产总览两网只读验收`。自审整个分支，从 `codex/007-pos-pool` 向 `main` 创建草稿 PR。
+- [x] 提交 `test: 补充 PoS Pool 和资产总览两网只读验收`。自审整个分支，从 `codex/007-pos-pool` 向 `main` 创建草稿 PR。
 - [ ] 在 PR 按[验收记录](../../standards/workflow.md#验收记录)逐项列出版本、环境、命令、区块或历史交易哈希、结果与证据。分开记录模拟、两网只读和未验证项。完成独立评审、修复、复验及 CI 后交用户评审。
 - [ ] 用户批准 PR 和验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并。保留 GitHub 默认标题末尾的真实 PR 编号，核对 `main` 上的提交标题和链接后按[分支流程](../../standards/workflow.md#分支生命周期)清理。
 
