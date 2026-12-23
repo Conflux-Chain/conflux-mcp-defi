@@ -116,18 +116,18 @@ func TestApprovalEmptyResultStopsBeforeProbe(t *testing.T) {
 
 ### 4. 两个准备工具返回白名单标记
 
-- [ ] 在 `internal/service/token_whitelist_test.go` 和 `cmd/defi-mcp/transfer_approval_mcp_test.go` 中使用两网已收录地址、大小写变体、同名不同地址和跨网地址。先检查 `isWhitelisted` 是否存在，再检查布尔值。对照 CFX 转账及授权查询，确认其 Schema 和结果均不含该字段。
-- [ ] 运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run 'Whitelist|Transfer|Approval|Allowance'`，复现白名单外代币成功结果缺少标记。
-- [ ] 修改 `internal/service/token_whitelist.go`、`transfer.go`、`approval.go`。复用 `ListWhitelistedTokens`，以校验过的网络和地址匹配。按[设计](design.md#白名单标记)返回 `ERC20TransferPreparation` 和 `ApprovalPreparation`，不额外调用 RPC。
-- [ ] 修改 `internal/mcp/transfer.go`、`approval.go`，同步 ERC-20 转账处理函数的返回类型和错误零值。校验工具描述及字段说明包含核对网络、地址和收录不保证安全的提示。用 `schemaFromTool`、`callMCPTool` 检查必填类型及两种 JSON 输出。
-- [ ] 复跑并执行 `go test -count=1 ./cmd/defi-mcp`。核对两网白名单外代币仍有钱包请求，失败时只有脱敏错误。提交 `feat: 返回 ERC-20 转账与授权的白名单标记`。
+- [x] 在 `internal/service/token_whitelist_test.go` 和 `cmd/defi-mcp/transfer_approval_mcp_test.go` 中使用两网已收录地址、大小写变体、同名不同地址和跨网地址。先检查 `isWhitelisted` 是否存在，再检查布尔值。对照 CFX 转账及授权查询，确认其 Schema 和结果均不含该字段。
+- [x] 运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run 'Whitelist|Transfer|Approval|Allowance'`，复现白名单外代币成功结果缺少标记。
+- [x] 修改 `internal/service/token_whitelist.go`、`transfer.go`、`approval.go`。复用 `ListWhitelistedTokens`，以校验过的网络和地址匹配。按[设计](design.md#白名单标记)返回 `ERC20TransferPreparation` 和 `ApprovalPreparation`，不额外调用 RPC。
+- [x] 修改 `internal/mcp/transfer.go`、`approval.go`，同步 ERC-20 转账处理函数的返回类型和错误零值。校验工具描述及字段说明包含核对网络、地址和收录不保证安全的提示。用 `schemaFromTool`、`callMCPTool` 检查必填类型及两种 JSON 输出。
+- [x] 复跑并执行 `go test -count=1 ./cmd/defi-mcp`。核对两网白名单外代币仍有钱包请求，失败时只有脱敏错误。提交 `feat: 返回 ERC-20 转账与授权的白名单标记`。
 
 <details><summary>转账结果与未收录代币的断言</summary>
 
 ```go
 type ERC20TransferPreparation struct {
     TransferPreparation
-    IsWhitelisted bool `json:"isWhitelisted" jsonschema:"If false, verify the network and token contract. Listing does not guarantee safety."`
+    IsWhitelisted bool `json:"isWhitelisted"`
 }
 
 func TestTransferUnlistedWhitelistFlag(t *testing.T) {

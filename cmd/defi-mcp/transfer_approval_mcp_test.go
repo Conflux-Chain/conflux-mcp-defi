@@ -213,6 +213,11 @@ func TestTransferApprovalSuccessfulResults(t *testing.T) {
 	for _, name := range []string{"prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"} {
 		args := transferArguments(name)
 		got := callMCPTool(t, t.Context(), session, name, args)
+		if name == "prepare_cfx_transfer" || name == "get_erc20_allowance" {
+			if _, ok := got["isWhitelisted"]; ok {
+				t.Fatal("unexpected whitelist flag", name)
+			}
+		}
 		if name == "get_erc20_allowance" {
 			if got["allowance"] != "42" {
 				t.Fatal(got)
@@ -227,6 +232,73 @@ func TestTransferApprovalSuccessfulResults(t *testing.T) {
 				t.Fatal(all)
 			}
 		}
+	}
+}
+
+func TestPreparationWhitelistSchema(t *testing.T) {
+	session, _ := preparationClient(t, nil)
+	list, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		switch tool.Name {
+		case "prepare_erc20_transfer", "prepare_erc20_approval":
+			out := schemaFromTool(t, tool.OutputSchema)
+			flag := out.Properties["isWhitelisted"]
+			if flag == nil || flag.Type != "boolean" || !containsString(out.Required, "isWhitelisted") {
+				t.Errorf("%s must return a boolean isWhitelisted", tool.Name)
+				continue
+			}
+			for _, text := range []string{flag.Description, tool.Description} {
+				for _, hint := range []string{"false", "network", "contract", "safety"} {
+					if !strings.Contains(text, hint) {
+						t.Errorf("%s missing %q in %q", tool.Name, hint, text)
+					}
+				}
+			}
+		case "prepare_cfx_transfer", "get_erc20_allowance":
+			if schemaFromTool(t, tool.OutputSchema).Properties["isWhitelisted"] != nil {
+				t.Errorf("%s must not expose token preparation flags", tool.Name)
+			}
+		}
+	}
+}
+
+func TestPreparationWhitelistByNetwork(t *testing.T) {
+	const testnetUSDT = "0x7d682e65efc5c13bf4e394b8f376c48e6bae0355"
+	for _, op := range []struct {
+		name, tool, amount string
+		current            int
+	}{
+		{"transfer", "prepare_erc20_transfer", "100", 0},
+		{"set", "prepare_erc20_approval", "100", 0},
+		{"adjust", "prepare_erc20_approval", "100", 42},
+		{"revoke", "prepare_erc20_approval", "0", 42},
+	} {
+		t.Run(op.name, func(t *testing.T) {
+			results := preparationSuccessResults()
+			results["0xdd62ed3e"] = fmt.Sprintf("0x%064x", op.current)
+			session, calls := preparationClient(t, results)
+			for _, tc := range []struct {
+				chain int
+				token string
+				want  bool
+			}{
+				{1030, "0x" + strings.ToUpper(swapUSDT[2:]), true},
+				{1030, testnetUSDT, false},
+				{71, testnetUSDT, true},
+				{71, swapUSDT, false},
+			} {
+				args := transferArguments(op.tool)
+				args["chainId"], args["amount"], args["token"] = tc.chain, op.amount, tc.token
+				before := calls.Load()
+				got := callMCPTool(t, t.Context(), session, op.tool, args)
+				if got["isWhitelisted"] != tc.want || got["walletRequest"] == nil || calls.Load()-before != 6 {
+					t.Errorf("chain=%d token=%s flag=%v want=%v calls=%d", tc.chain, tc.token, got["isWhitelisted"], tc.want, calls.Load()-before)
+				}
+			}
+		})
 	}
 }
 

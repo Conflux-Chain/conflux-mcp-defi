@@ -35,6 +35,7 @@ type ApprovalPreparation struct {
 	Spender          string              `json:"spender"`
 	CurrentAllowance string              `json:"currentAllowance"`
 	TargetAllowance  string              `json:"targetAllowance"`
+	IsWhitelisted    bool                `json:"isWhitelisted"`
 	FeeEstimate      TransferFeeEstimate `json:"feeEstimate"`
 	WalletRequest    WalletRequest       `json:"walletRequest"`
 	QueriedAt        string              `json:"queriedAt"`
@@ -104,6 +105,7 @@ func (s *ApprovalService) PrepareERC20Approval(ctx context.Context, chainID int,
 	return ApprovalPreparation{
 		ChainID: chainID, Owner: owner.Hex(), Token: token.Hex(), Spender: spender.Hex(),
 		CurrentAllowance: currentAllowance.String(), TargetAllowance: targetAllowance.String(),
+		IsWhitelisted: isWhitelistedToken(chainID, token),
 		FeeEstimate:   TransferFeeEstimate{Gas: gas.String(), GasPrice: gasPrice.String(), ReservedFee: reservedFee.String()},
 		WalletRequest: tx.walletRequest(),
 		QueriedAt:     s.now().UTC().Format(time.RFC3339Nano),

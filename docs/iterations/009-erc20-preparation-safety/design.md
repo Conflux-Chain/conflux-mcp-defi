@@ -6,7 +6,7 @@
 
 `prepare_erc20_transfer` 和 `prepare_erc20_approval` 成功时，结果顶层始终包含布尔值 `isWhitelisted`，与[资产总览](../002-wallet-balance/spec.md#返回内容)含义一致。一次操作只涉及一个代币，Agent 可直接判断该合约是否收录，无需遍历 `warnings`。
 
-工具描述和输出字段说明约定以下含义。
+MCP 层用同一条文案填写工具描述和输出字段说明，Service 仅返回布尔值。
 
 | `isWhitelisted` | Agent 如何解读 |
 |---|---|

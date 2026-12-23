@@ -6,7 +6,25 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
 )
+
+func TestWhitelistMatchesContractInsteadOfSymbol(t *testing.T) {
+	// Testnet lists two distinct USDC contracts. The mainnet USDC is neither.
+	for _, tc := range []struct {
+		address string
+		listed  bool
+	}{
+		{"0x349298b0e20df67defd6efb8f3170cf4a32722ef", true},
+		{"0xfbef97434ffd0587e5a1c88efd5f7bdc405ba6fa", true},
+		{"0x6963efed0ab40f6c3d7bda44a05dcf1437c44372", false},
+	} {
+		if isWhitelistedToken(71, common.HexToAddress(tc.address)) != tc.listed {
+			t.Error(tc.address)
+		}
+	}
+}
 
 func TestWhitelistMatchesSpec(t *testing.T) {
 	doc, err := os.ReadFile("../../docs/iterations/001-token-whitelist/whitelist.md")
