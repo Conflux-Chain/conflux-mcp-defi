@@ -34,12 +34,12 @@
 
 ### 1. 共享区块和 Multicall3 读取
 
-- [ ] 新增 `internal/infra/rpc/block_test.go`、`multicall_test.go`，修改 `internal/infra/swappi/client_test.go`、`pairs_test.go`。断言指定区块后不再读 latest，缺失区块字段、重组和损坏批次均失败。
-- [ ] 运行 `go test -race -count=1 ./internal/infra/rpc ./internal/infra/swappi`，确认缺少指定区块读取能力。
-- [ ] 新增 `internal/infra/rpc/block.go`、`multicall.go`。提取区块头读取、固定哈希的 `eth_call` 和 `aggregate3` 编解码。校验结果条数及重新编码后的字节，保留允许失败的单项状态。
-- [ ] 修改 `internal/infra/swappi/client.go`、`multicall.go`、`pairs.go`。保留 `Snapshot` 入口，转调 `SnapshotAt`。沿用 Pair 缓存、刷新与失效策略。测试独立解码聚合请求，不依赖移走的私有 ABI。
-- [ ] 复跑上述命令和 `go test -count=1 ./internal/service -run TestQuoteSwap`。确认 Swappi 调用次数不增加，损坏批次不拆成逐池 RPC。
-- [ ] 提交 `refactor: 共享指定区块的合约读取和 Multicall3 编解码`。
+- [x] 新增 `internal/infra/rpc/block_test.go`、`multicall_test.go`，修改 `internal/infra/swappi/client_test.go`、`pairs_test.go`。断言指定区块后不再读 latest，缺失区块字段、重组和损坏批次均失败。
+- [x] 运行 `go test -race -count=1 ./internal/infra/rpc ./internal/infra/swappi`，确认缺少指定区块读取能力。
+- [x] 新增 `internal/infra/rpc/block.go`、`multicall.go`。提取区块头读取、固定哈希的 `eth_call` 和 `aggregate3` 编解码。校验结果条数及重新编码后的字节，保留允许失败的单项状态。
+- [x] 修改 `internal/infra/swappi/client.go`、`multicall.go`、`pairs.go`。保留 `Snapshot` 入口，转调 `SnapshotAt`。沿用 Pair 缓存、刷新与失效策略。测试独立解码聚合请求，不依赖移走的私有 ABI。
+- [x] 复跑上述命令和 `go test -count=1 ./internal/service -run TestQuoteSwap`。确认 Swappi 调用次数不增加，损坏批次不拆成逐池 RPC。
+- [x] 提交 `refactor: 共享指定区块的合约读取和 Multicall3 编解码`。
 
 <details><summary>读取接口和指定区块测试</summary>
 

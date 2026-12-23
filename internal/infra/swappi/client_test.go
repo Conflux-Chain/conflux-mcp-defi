@@ -109,6 +109,16 @@ func asJSON(v, out any) error {
 	return json.Unmarshal(data, out)
 }
 
+var multicallABI = mustABI(`[{
+	"type":"function","name":"aggregate3",
+	"inputs":[{"name":"calls","type":"tuple[]","components":[
+		{"name":"target","type":"address"},{"name":"allowFailure","type":"bool"},{"name":"callData","type":"bytes"}
+	]}],
+	"outputs":[{"name":"returnData","type":"tuple[]","components":[
+		{"name":"success","type":"bool"},{"name":"returnData","type":"bytes"}
+	]}]
+}]`)
+
 // Decode the wire request and admit only sorted Factory lookups or previously issued pools.
 func (r *rpcFixture) aggregate(id int, d Deployment, data []byte, result any) error {
 	method := multicallABI.Methods["aggregate3"]

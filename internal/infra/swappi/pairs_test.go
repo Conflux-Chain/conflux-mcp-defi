@@ -1,6 +1,7 @@
 package swappi
 
 import (
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"sync"
 	"testing"
 
@@ -234,4 +235,18 @@ func TestSwappiConcurrentRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.check(t, "eth_getBlockByNumber", "reserves:15")
+}
+func TestSnapshotAtReusesBlock(t *testing.T) {
+	c, r := warm(t, 71)
+	r.block = 16
+	b := infrarpc.Block{Number: 16, Timestamp: 0x1234, Hash: common.HexToHash("0x11")}
+	got, err := c.SnapshotAt(t.Context(), 71, testIn, testOut, b)
+	if err != nil || got.BlockHash != b.Hash || got.BlockNumber != 16 || got.Timestamp != b.Timestamp {
+		t.Fatal(got, err)
+	}
+	r.check(t, "pairs:9", "reserves:15")
+	r.block++
+	if _, err := c.SnapshotAt(t.Context(), 71, testIn, testOut, b); err == nil {
+		t.Fatal("accepted orphaned block")
+	}
 }

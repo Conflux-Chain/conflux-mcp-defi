@@ -69,41 +69,22 @@ func (c *Client) ready(chainID int) bool {
 }
 
 func (c *Client) call(ctx context.Context, chainID int, target common.Address, data []byte, hash common.Hash) ([]byte, error) {
-	var raw hexutil.Bytes
-	msg := map[string]string{"to": target.Hex(), "data": hexutil.Encode(data)}
-	if err := c.source.Call(ctx, chainID, "eth_call", &raw, msg, ethrpc.BlockNumberOrHashWithHash(hash, true)); err != nil {
-		return nil, errors.New("cannot read Swappi contract at canonical block")
-	}
-	return raw, nil
-}
-
-type header struct {
-	Number    *hexutil.Uint64
-	Hash      common.Hash
-	Timestamp *hexutil.Uint64
-}
-
-func (c *Client) latest(ctx context.Context, chainID int) (header, error) {
-	var h header
-	if err := c.source.Call(ctx, chainID, "eth_getBlockByNumber", &h, "latest", false); err != nil || h.Hash == (common.Hash{}) || h.Number == nil || h.Timestamp == nil {
-		return header{}, errors.New("cannot read latest Swappi block")
-	}
-	return h, nil
+	return infrarpc.CallAt(ctx, c.source, chainID, hash, target, data)
 }
 
 // A failed deployment check leaves the chain disabled until a later refresh succeeds.
-func (c *Client) verify(ctx context.Context, chainID int, d Deployment) (header, error) {
+func (c *Client) verify(ctx context.Context, chainID int, d Deployment) (infrarpc.Block, error) {
 	var network hexutil.Uint64
 	if err := c.source.Call(ctx, chainID, "eth_chainId", &network); err != nil || uint64(network) != uint64(chainID) {
-		return header{}, errors.New("cannot verify Swappi network")
+		return infrarpc.Block{}, errors.New("cannot verify Swappi network")
 	}
-	h, err := c.latest(ctx, chainID)
+	h, err := infrarpc.LatestBlock(ctx, c.source, chainID)
 	if err != nil {
-		return header{}, err
+		return infrarpc.Block{}, err
 	}
 	var code hexutil.Bytes
 	if err := c.source.Call(ctx, chainID, "eth_getCode", &code, d.Multicall3.Hex(), ethrpc.BlockNumberOrHashWithHash(h.Hash, true)); err != nil || len(code) == 0 {
-		return header{}, errors.New("cannot verify Multicall3 deployment")
+		return infrarpc.Block{}, errors.New("cannot verify Multicall3 deployment")
 	}
 	for _, check := range []struct {
 		method string
@@ -111,7 +92,7 @@ func (c *Client) verify(ctx context.Context, chainID int, d Deployment) (header,
 	}{{"factory", d.Factory}, {"WETH", d.WCFX}} {
 		raw, err := c.call(ctx, chainID, d.Router, viewABI.Methods[check.method].ID, h.Hash)
 		if err != nil || len(raw) != 32 || common.BytesToHash(raw) != common.BytesToHash(check.want[:]) {
-			return header{}, errors.New("cannot verify Swappi Router " + check.method)
+			return infrarpc.Block{}, errors.New("cannot verify Swappi Router " + check.method)
 		}
 	}
 	c.mu.Lock()

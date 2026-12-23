@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 type Snapshot struct {
@@ -88,9 +90,9 @@ func (c *Client) Refresh(ctx context.Context, chainID int) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	var h header
+	var h infrarpc.Block
 	if c.ready(chainID) {
-		h, err = c.latest(ctx, chainID)
+		h, err = infrarpc.LatestBlock(ctx, c.source, chainID)
 	} else {
 		h, err = c.verify(ctx, chainID, d)
 	}
@@ -132,19 +134,32 @@ func (c *Client) RunRefresh(ctx context.Context, chainID int, interval time.Dura
 	}
 }
 
+func (c *Client) validatePair(chainID int, in, out common.Address) error {
+	if in == out || in == (common.Address{}) || out == (common.Address{}) {
+		return errors.New("invalid Swappi token pair")
+	}
+	if c == nil || !c.ready(chainID) {
+		return errors.New("Swappi network not verified")
+	}
+	return nil
+}
 func (c *Client) Snapshot(ctx context.Context, chainID int, in, out common.Address) (Snapshot, error) {
+	if err := c.validatePair(chainID, in, out); err != nil {
+		return Snapshot{}, err
+	}
+	h, err := infrarpc.LatestBlock(ctx, c.source, chainID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return c.SnapshotAt(ctx, chainID, in, out, h)
+}
+
+func (c *Client) SnapshotAt(ctx context.Context, chainID int, in, out common.Address, h infrarpc.Block) (Snapshot, error) {
 	d, err := DeploymentFor(chainID)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if in == out || in == (common.Address{}) || out == (common.Address{}) {
-		return Snapshot{}, errors.New("invalid Swappi token pair")
-	}
-	if c == nil || !c.ready(chainID) {
-		return Snapshot{}, errors.New("Swappi network not verified")
-	}
-	h, err := c.latest(ctx, chainID)
-	if err != nil {
+	if err := c.validatePair(chainID, in, out); err != nil {
 		return Snapshot{}, err
 	}
 	keys := combinations(chainID, d, in, out)
@@ -153,7 +168,7 @@ func (c *Client) Snapshot(ctx context.Context, chainID int, in, out common.Addre
 		return Snapshot{}, err
 	}
 	return Snapshot{
-		BlockNumber: uint64(*h.Number), BlockHash: h.Hash, Timestamp: uint64(*h.Timestamp),
+		BlockNumber: h.Number, BlockHash: h.Hash, Timestamp: h.Timestamp,
 		Candidates: d.Candidates, Pairs: pairs,
 	}, nil
 }

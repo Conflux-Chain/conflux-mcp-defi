@@ -1,7 +1,6 @@
 package swappi
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"math/big"
@@ -9,6 +8,8 @@ import (
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 func mustABI(def string) abi.ABI {
@@ -26,62 +27,16 @@ var viewABI = mustABI(`[
 	{"type":"function","name":"getReserves","inputs":[],"outputs":[{"type":"uint112"},{"type":"uint112"},{"type":"uint32"}]}
 ]`)
 
-var multicallABI = mustABI(`[{
-	"type":"function","name":"aggregate3",
-	"inputs":[{"name":"calls","type":"tuple[]","components":[
-		{"name":"target","type":"address"},{"name":"allowFailure","type":"bool"},{"name":"callData","type":"bytes"}
-	]}],
-	"outputs":[{"name":"returnData","type":"tuple[]","components":[
-		{"name":"success","type":"bool"},{"name":"returnData","type":"bytes"}
-	]}]
-}]`)
-
-type batchCall struct {
-	Target       common.Address
-	AllowFailure bool
-	CallData     []byte
-}
-
-type batchResult struct {
-	Success    bool
-	ReturnData []byte
-}
-
-// aggregate is private to the Factory and verified Pair readers.
-func (c *Client) aggregate(ctx context.Context, chainID int, d Deployment, hash common.Hash, calls []batchCall) ([]batchResult, error) {
-	if len(calls) == 0 {
-		return nil, nil
-	}
-	data, err := multicallABI.Pack("aggregate3", calls)
-	if err != nil {
-		return nil, errors.New("cannot encode Swappi batch")
-	}
-	raw, err := c.call(ctx, chainID, d.Multicall3, data, hash)
-	if err != nil {
-		return nil, err
-	}
-	var results []batchResult
-	if err := multicallABI.UnpackIntoInterface(&results, "aggregate3", raw); err != nil || len(results) != len(calls) {
-		return nil, errors.New("incomplete Swappi batch")
-	}
-	// Reject overlapping ABI offsets and trailing data even if decoding succeeded.
-	canonical, err := multicallABI.Methods["aggregate3"].Outputs.Pack(results)
-	if err != nil || !bytes.Equal(raw, canonical) {
-		return nil, errors.New("malformed Swappi batch")
-	}
-	return results, nil
-}
-
 func (c *Client) getPairs(ctx context.Context, chainID int, d Deployment, hash common.Hash, keys []poolKey) (map[poolKey]common.Address, error) {
-	calls := make([]batchCall, len(keys))
+	calls := make([]infrarpc.Call3, len(keys))
 	for i, k := range keys {
 		data, err := viewABI.Pack("getPair", k.token0, k.token1)
 		if err != nil {
 			return nil, errors.New("cannot encode Swappi pair lookup")
 		}
-		calls[i] = batchCall{Target: d.Factory, CallData: data}
+		calls[i] = infrarpc.Call3{Target: d.Factory, CallData: data}
 	}
-	results, err := c.aggregate(ctx, chainID, d, hash, calls)
+	results, err := infrarpc.Aggregate3(ctx, c.source, chainID, hash, d.Multicall3, calls)
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +54,11 @@ func (c *Client) getPairs(ctx context.Context, chainID int, d Deployment, hash c
 }
 
 func (c *Client) getReserves(ctx context.Context, chainID int, d Deployment, hash common.Hash, pairs []Pair) error {
-	calls := make([]batchCall, len(pairs))
+	calls := make([]infrarpc.Call3, len(pairs))
 	for i, p := range pairs {
-		calls[i] = batchCall{Target: p.Address, CallData: viewABI.Methods["getReserves"].ID}
+		calls[i] = infrarpc.Call3{Target: p.Address, CallData: viewABI.Methods["getReserves"].ID}
 	}
-	results, err := c.aggregate(ctx, chainID, d, hash, calls)
+	results, err := infrarpc.Aggregate3(ctx, c.source, chainID, hash, d.Multicall3, calls)
 	if err != nil {
 		return err
 	}
