@@ -283,13 +283,13 @@ func TestSwapImpactBoundary(t *testing.T) {
 
 ### 6. 按平台准备交易
 
-- [ ] 新增 `internal/infra/wallfreex/router_test.go`，修改 `internal/service/swap_prepare_test.go`。覆盖两种金额方式、三种方向、两家授权隔离、选择较差报价、拆单变单路、报价好转或变差、授权后重试。
-- [ ] 运行 `go test -count=1 ./internal/infra/wallfreex ./internal/service -run 'Test(Router|PrepareSwap|SwapLimit)'`，确认 WallFreeX 报价无法准备。
-- [ ] 修改 `internal/service/swap_prepare.go`。在上游访问前校验网络和单一 `quote.dex`，仅复核该平台。预计收付变化返回 `quote_updated`，金额不变使用最新路径。复核和预览都更新白名单、回退、价格影响和滑点提示。
-- [ ] 逐路调用 `swapLimit` 后核对合计。复用 `checkSwapToken`，用本网络所选 Router 和总支付上限检查余额与授权。额度不足返回 `approval_required`，重试从询价开始。
-- [ ] 新增 `internal/infra/wallfreex/router.go`。按[合约调用规则](design.md#wallfreex-兑换准备)构造一个 `multicall`，解码逐项检查路径、费率、收款人、限额、区块时间加 1800 秒。支付 CFX 最后退款，收取 CFX 最后解包，支付 ERC-20 不附带 CFX。
-- [ ] 用完整交易调用 `checkSwapFee`。测试余额刚好足够和差一单位、限额单路或合计溢出、期限溢出或已过期、费用估算失败和请求取消。只有 `ready` 有钱包请求。
-- [ ] 复跑测试及 `go test -count=1 ./internal/service ./internal/infra/swappi`。确认预览和解码交易完全一致。提交 `feat: 按选定平台复核报价并准备 WallFreeX 兑换`。
+- [x] 新增 `internal/infra/wallfreex/router_test.go`，修改 `internal/service/swap_prepare_test.go`。覆盖两种金额方式、三种方向、两家授权隔离、选择较差报价、拆单变单路、报价好转或变差、授权后重试。
+- [x] 运行 `go test -count=1 ./internal/infra/wallfreex ./internal/service -run 'Test(Router|PrepareSwap|SwapLimit)'`，确认 WallFreeX 报价无法准备。
+- [x] 修改 `internal/service/swap_prepare.go`。在上游访问前校验网络和单一 `quote.dex`，仅复核该平台。预计收付变化返回 `quote_updated`，金额不变使用最新路径。复核和预览都更新白名单、回退、价格影响和滑点提示。
+- [x] 逐路调用 `swapLimit` 后核对合计。复用 `checkSwapToken`，用本网络所选 Router 和总支付上限检查余额与授权。额度不足返回 `approval_required`，重试从询价开始。
+- [x] 新增 `internal/infra/wallfreex/router.go`。按[合约调用规则](design.md#wallfreex-兑换准备)构造一个 `multicall`，解码逐项检查路径、费率、收款人、限额、区块时间加 1800 秒。支付 CFX 最后退款，收取 CFX 最后解包，支付 ERC-20 不附带 CFX。
+- [x] 用完整交易调用 `checkSwapFee`。测试余额刚好足够和差一单位、限额单路或合计溢出、期限溢出或已过期、费用估算失败和请求取消。只有 `ready` 有钱包请求。
+- [x] 复跑测试及 `go test -count=1 ./internal/service ./internal/infra/swappi`。确认预览和解码交易完全一致。提交 `feat: 按选定平台复核报价并准备 WallFreeX 兑换`。
 
 <details><summary>准备接口与逐路取整测试</summary>
 

@@ -5,9 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -472,6 +477,87 @@ func TestPrepareSwapInvalidBeforeRPC(t *testing.T) {
 	}{{common.Address{}, 0}, {p.owner, -1}, {p.owner, 5001}} {
 		if got, err := s.PrepareSwap(t.Context(), 71, tc.owner, q, tc.bps); err == nil || got.WalletRequest != nil || len(p.r.calls)+len(p.calls) > 0 {
 			t.Fatalf("case=%+v err=%v", tc, err)
+		}
+	}
+}
+func TestSwapLimitsByRoute(t *testing.T) {
+	for _, tc := range []struct {
+		exactIn    bool
+		a, b, want int64
+	}{
+		{true, 100, 100, 200},
+		{false, 100, 100, 200},
+		{false, 5170303217666856476, 2768955689132637462, 7978955201333491407},
+	} {
+		_, got, err := swapLimits([]*big.Int{big.NewInt(tc.a), big.NewInt(tc.b)}, 50, tc.exactIn)
+		if err != nil || got.Cmp(big.NewInt(tc.want)) != 0 {
+			t.Fatalf("got=%v err=%v", got, err)
+		}
+	}
+}
+
+func TestSwapLimitsOverflow(t *testing.T) {
+	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+	for _, in := range []bool{true, false} {
+		if _, _, err := swapLimits([]*big.Int{max, big.NewInt(1)}, 0, in); err == nil {
+			t.Fatal("accepted overflow")
+		}
+	}
+}
+func TestPrepareSwapWallFreeX(t *testing.T) {
+	for _, exactIn := range []bool{true, false} {
+		for _, native := range []string{"in", "out", "neither"} {
+			s, p, q := prepareFixture(t, 71, native == "in", native == "out", exactIn)
+			vr := v3test.New(t, 71, common.HexToHash("0x37"), p.r)
+			vr.In, vr.Out = swapToken(q.TokenIn, p.r.d.WCFX), swapToken(q.TokenOut, p.r.d.WCFX)
+			var fallback atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if fallback.Load() {
+					w.WriteHeader(429)
+					return
+				}
+				fmt.Fprint(w, vr.Candidate(true))
+			}))
+			defer srv.Close()
+			s.wall = wallfreex.NewClient(vr, nil, srv.URL)
+			if err := s.wall.Verify(t.Context(), 71); err != nil {
+				t.Fatal(err)
+			}
+			p.r.d.Router = vr.D.Router
+			p.cfx, p.balance, p.allowance = 51407, 1007, 1007
+			q.DEX = "wallfreex"
+			if exactIn {
+				q.AmountIn = "1000"
+				q.QuotedAmount = "997"
+			} else {
+				q.AmountOut = "1000"
+				q.QuotedAmount = "1003"
+			}
+			if native != "in" {
+				p.allowance = 0
+				approval, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
+				if err != nil || approval.Status != "approval_required" || approval.WalletRequest != nil || approval.ApprovalArgs.Spender != vr.D.Router.Hex() || approval.ApprovalArgs.Amount != map[bool]string{true: "1000", false: "1007"}[exactIn] {
+					t.Fatal(approval, err)
+				}
+				p.allowance = 1007
+			}
+			ready, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
+			if err != nil || ready.Status != "ready" || ready.WalletRequest == nil || len(ready.Routes) != 2 || ready.Deadline != p.r.timestamp+1800 {
+				t.Fatal(ready, err)
+			}
+			tx := ready.WalletRequest.Params[0]
+			value := ""
+			if native == "in" {
+				value = map[bool]string{true: "0x3e8", false: "0x3ef"}[exactIn]
+			}
+			if tx.To != vr.D.Router.Hex() || tx.Value != value || !strings.HasPrefix(tx.Data, "0xac9650d8") || tx.Data != p.estimate.Data || exactIn && ready.AmountOutMin != "993" || !exactIn && ready.AmountInMax != "1007" {
+				t.Fatal(ready, tx)
+			}
+			fallback.Store(true)
+			changed, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
+			if err != nil || changed.Status != "quote_updated" || changed.WalletRequest != nil || len(changed.Routes) != 1 || !slices.ContainsFunc(changed.Warnings, func(w SwapWarning) bool { return w.Type == "route_fallback" }) {
+				t.Fatal(changed, err)
+			}
 		}
 	}
 }
