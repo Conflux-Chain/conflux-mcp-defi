@@ -1,0 +1,30 @@
+package wallfreex
+
+import (
+	"github.com/ethereum/go-ethereum/common"
+	"math/big"
+	"testing"
+)
+
+func TestFullInput(t *testing.T) {
+	x, lo, hi := big.NewInt(100), big.NewInt(99), big.NewInt(101)
+	if !fullInput(x, x, nil) || !fullInput(x, lo, hi) || fullInput(x, lo, x) || fullInput(x, lo, nil) || fullInput(x, hi, nil) {
+		t.Fatal("incorrect full-input verification")
+	}
+}
+func TestWallFreeXLongAPIRoute(t *testing.T) {
+	req := testRequest()
+	a, b, c := common.HexToAddress("0x1"), common.HexToAddress("0x2"), common.HexToAddress("0x3")
+	path := []common.Address{req.In, a, b, c, req.Out}
+	var hops []Hop
+	for i := 0; i < 4; i++ {
+		hops = append(hops, Hop{path[i], path[i+1], common.BigToAddress(big.NewInt(int64(10 + i))), 500})
+	}
+	if !validParts(req, []Allocation{{hops, req.Fixed}}) {
+		t.Fatal("rejected API route over three hops")
+	}
+	hops[1].In = b
+	if validParts(req, []Allocation{{hops, req.Fixed}}) {
+		t.Fatal("disconnected route")
+	}
+}

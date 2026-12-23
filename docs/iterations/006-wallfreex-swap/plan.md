@@ -132,13 +132,13 @@ func TestWallFreeXConfig(t *testing.T) {
 
 ### 3. WallFreeX 链上复价与本地选路
 
-- [ ] 新增 `internal/infra/wallfreex/pools_test.go`、`quoter_test.go` 和 `internal/service/swap_wallfreex_test.go`。模拟 API 拆单、正常单路径、候选失效和无全额路径。测试同池重复、API 超过三跳及全额反查边界。
-- [ ] 运行 `go test -count=1 ./internal/infra/wallfreex ./internal/service -run 'Test(WallFreeX|FullInput)'`，确认缺少同区块复价。
-- [ ] 新增 `internal/infra/wallfreex/pools.go`、`quoter.go`。用 Factory 核实每跳池地址，分阶段聚合 `getPool`、Quoter 和 `slot0`。校验返回长度及数值范围。固定产出倒推，固定投入按[全额核验](design.md#全额核验)逐跳反查。
-- [ ] 新增 `internal/service/swap_wallfreex.go`。候选按原分配重新计价，任一路不可核实则丢弃整份方案。沿用 `swap_quote.go` 的 `swapPaths`，按[回退范围](design.md#本地回退的选路范围)枚举 1–3 跳及 500、3000、10000 费率组合。去重池查询，排除未建池组合。
-- [ ] 回退按全额报价从优到劣核验，取第一条通过的路径。单项失败可继续，整批读取失败终止该次搜索。回退成功附原因和单路径风险，正常单路径不附回退警告。父请求取消立即停止。
-- [ ] 复跑测试，检查固定侧分配守恒、路径费用和方向一致、所有调用共用哈希。验证最高报价部分成交时选下一条，回退失败时不保留 API 金额。
-- [ ] 提交 `feat: 核验 WallFreeX 拆单并支持链上单路径回退`。
+- [x] 新增 `internal/infra/wallfreex/pools_test.go`、`quoter_test.go` 和 `internal/service/swap_wallfreex_test.go`。模拟 API 拆单、正常单路径、候选失效和无全额路径。测试同池重复、API 超过三跳及全额反查边界。
+- [x] 运行 `go test -count=1 ./internal/infra/wallfreex ./internal/service -run 'Test(WallFreeX|FullInput)'`，确认缺少同区块复价。
+- [x] 新增 `internal/infra/wallfreex/pools.go`、`quoter.go`。用 Factory 核实每跳池地址，分阶段聚合 `getPool`、Quoter 和 `slot0`。校验返回长度及数值范围。固定产出倒推，固定投入按[全额核验](design.md#全额核验)逐跳反查。
+- [x] 新增 `internal/service/swap_wallfreex.go`。候选按原分配重新计价，任一路不可核实则丢弃整份方案。沿用 `swap_quote.go` 的 `swapPaths`，按[回退范围](design.md#本地回退的选路范围)枚举 1–3 跳及 500、3000、10000 费率组合。去重池查询，排除未建池组合。
+- [x] 回退按全额报价从优到劣核验，取第一条通过的路径。单项失败可继续，整批读取失败终止该次搜索。回退成功附原因和单路径风险，正常单路径不附回退警告。父请求取消立即停止。
+- [x] 复跑测试，检查固定侧分配守恒、路径费用和方向一致、所有调用共用哈希。验证最高报价部分成交时选下一条，回退失败时不保留 API 金额。
+- [x] 提交 `feat: 核验 WallFreeX 拆单并支持链上单路径回退`。
 
 <details><summary>复价接口和逐跳反查测试</summary>
 
