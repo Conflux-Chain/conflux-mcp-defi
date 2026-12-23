@@ -387,9 +387,9 @@ go test -tags=integration -count=1 -v ./...
 git diff --check
 ```
 
-- [ ] 提交 `test: 补充两网 WallFreeX 兑换和跨平台比价只读验收`。对照 Spec、架构和安全约束自审整个分支，从 `codex/006-wallfreex-swap` 向 `main` 创建一个草稿 PR。
-- [ ] 在 PR 附版本、环境和[验收记录](../../standards/workflow.md#验收记录)。每项分别标明通过、失败或未验证和对应证据。取得独立评审结论，修复并复验，核对 CI 后交用户评审。
-- [ ] 用户批准 PR 和验收结果，且[合并门禁](../../standards/workflow.md#合并门禁)全部满足后再 squash 合并。保留标题末尾的实际 PR 编号，核对 `main` 提交标题，按[分支流程](../../standards/workflow.md#分支生命周期)清理。
+- [x] 提交 `test: 补充两网 WallFreeX 兑换和跨平台比价只读验收`。对照 Spec、架构和安全约束自审整个分支，从 `codex/006-wallfreex-swap` 向 `main` 创建[草稿 PR #15](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/15)。
+- [x] 在 PR 中按[验收记录](../../standards/workflow.md#验收记录)列明版本、环境和 13 项验收结果，区分模拟与两网只读证据。独立评审、修复及复验结果见 PR。
+- [ ] CI 通过后交用户评审。用户批准 PR 和验收结果，且[合并门禁](../../standards/workflow.md#合并门禁)全部满足后再 squash 合并。保留标题末尾的 `(#15)`，核对 `main` 提交标题，按[分支流程](../../standards/workflow.md#分支生命周期)清理。
 
 ## 验收对照
 
