@@ -12,6 +12,7 @@ import (
 )
 
 type serverConfig struct {
+	CoreRPCMainnetURL string
 	WallFreeXQuoteURL string
 	ListenAddress     string
 	ScanMainnetURL    string
@@ -60,6 +61,14 @@ func loadConfig() (serverConfig, error) {
 	if err := validateHTTPURL("DEFI_MCP_RPC_TESTNET_URL", rpcTestnet); err != nil {
 		return serverConfig{}, err
 	}
+	const coreKey = "DEFI_MCP_CORE_RPC_MAINNET_URL"
+	coreURL, err := configValue(file, coreKey, "https://main.confluxrpc.com")
+	if err != nil {
+		return serverConfig{}, err
+	}
+	if err := validateHTTPURL(coreKey, coreURL); err != nil {
+		return serverConfig{}, err
+	}
 	const key = "DEFI_MCP_WALLFREEX_QUOTE_URL"
 	quoteURL, err := configValue(file, key, "https://cdnqxybj18.execute-api.ap-southeast-1.amazonaws.com/prod/quote")
 	if err != nil {
@@ -69,6 +78,7 @@ func loadConfig() (serverConfig, error) {
 		return serverConfig{}, err
 	}
 	return serverConfig{
+		CoreRPCMainnetURL: coreURL,
 		WallFreeXQuoteURL: quoteURL,
 		ListenAddress:     addr,
 		ScanMainnetURL:    mainnet,

@@ -72,12 +72,12 @@ func TestPoolsByNetwork(t *testing.T) {
 
 ### 2. 矿池列表与指标
 
-- [ ] 新增 `internal/infra/pospool/rates_test.go`、`core_test.go` 和 `internal/service/pos_pools_test.go`。扩展 `cmd/defi-mcp/config_test.go`，用模拟 RPC 校验目标地址、方法、epoch 及配置优先级。
-- [ ] 运行 `go test -count=1 ./internal/infra/pospool ./internal/service ./cmd/defi-mcp -run 'Test(PoS|Core|ServiceConfig)'`，确认缺少费率读取与配置。
-- [ ] 按[配置规范](../../standards/go-configuration.md)更新 `.env.example`、`cmd/defi-mcp/config.go`。用 `configValue` 和 `validateHTTPURL` 加载[可选主网 Core RPC](design.md#服务分层与配置)，测试缺省、示例、文件、环境覆盖、空值和非法 URL。
-- [ ] 新增 `internal/infra/pospool/rates.go`、`core.go`，在后者定义 `CoreClient`。eSpace 指标允许独立失败。Core 客户端限时读取 `cfx_getStatus`、`cfx_epochNumber`、`cfx_call`，按[桥和上游池](design.md#补充读取-core-space-费率)交叉核对，不接收用户地址。测试网不调用该客户端。
-- [ ] 新增 `internal/service/pos_pools.go`、`pos_rates.go`。按白名单顺序返回名称、类型、入口、凭证、支持能力和[费率字段](design.md#矿池收益率和服务费)。校验年化基数和各层分成，按 PHX V2 公式复利换算。核实不了的单项为未知，不以历史样本填充。
-- [ ] 复跑测试，对比连续两次费率变化。验证 PHX 两座桥分成不同、SHUI 默认值、Nucleon 来源缺失、超时、链 ID 不符和整批失败时保留列表。提交 `feat: 查询 PoS Pool 列表和可核实的收益指标`。
+- [x] 新增 `internal/infra/pospool/rates_test.go`、`core_test.go` 和 `internal/service/pos_pools_test.go`。扩展 `cmd/defi-mcp/config_test.go`，用模拟 RPC 校验目标地址、方法、epoch 及配置优先级。
+- [x] 运行 `go test -count=1 ./internal/infra/pospool ./internal/service ./cmd/defi-mcp -run 'Test(PoS|Core|ServiceConfig)'`，确认缺少费率读取与配置。
+- [x] 按[配置规范](../../standards/go-configuration.md)更新 `.env.example`、`cmd/defi-mcp/config.go`。用 `configValue` 和 `validateHTTPURL` 加载[可选主网 Core RPC](design.md#服务分层与配置)，测试缺省、示例、文件、环境覆盖、空值和非法 URL。
+- [x] 新增 `internal/infra/pospool/rates.go`、`core.go`，在后者定义 `CoreClient`。eSpace 指标允许独立失败。Core 客户端限时读取 `cfx_getStatus`、`cfx_epochNumber`、`cfx_call`，按[桥和上游池](design.md#补充读取-core-space-费率)交叉核对，不接收用户地址。测试网不调用该客户端。
+- [x] 新增 `internal/service/pos_pools.go`、`pos_rates.go`。按白名单顺序返回名称、类型、入口、凭证、支持能力和[费率字段](design.md#矿池收益率和服务费)。校验年化基数和各层分成，按 PHX V2 公式复利换算。核实不了的单项为未知，不以历史样本填充。
+- [x] 复跑测试，对比连续两次费率变化。验证 PHX 两座桥分成不同、SHUI 默认值、Nucleon 来源缺失、超时、链 ID 不符和整批失败时保留列表。提交 `feat: 查询 PoS Pool 列表和可核实的收益指标`。
 
 <details><summary>服务入口和分成测试</summary>
 
