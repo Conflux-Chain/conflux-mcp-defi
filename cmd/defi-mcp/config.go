@@ -12,11 +12,12 @@ import (
 )
 
 type serverConfig struct {
-	ListenAddress  string
-	ScanMainnetURL string
-	ScanTestnetURL string
-	RPCMainnetURL  string
-	RPCTestnetURL  string
+	WallFreeXQuoteURL string
+	ListenAddress     string
+	ScanMainnetURL    string
+	ScanTestnetURL    string
+	RPCMainnetURL     string
+	RPCTestnetURL     string
 }
 
 func loadConfig() (serverConfig, error) {
@@ -59,12 +60,21 @@ func loadConfig() (serverConfig, error) {
 	if err := validateHTTPURL("DEFI_MCP_RPC_TESTNET_URL", rpcTestnet); err != nil {
 		return serverConfig{}, err
 	}
+	const key = "DEFI_MCP_WALLFREEX_QUOTE_URL"
+	quoteURL, err := configValue(file, key, "https://cdnqxybj18.execute-api.ap-southeast-1.amazonaws.com/prod/quote")
+	if err != nil {
+		return serverConfig{}, err
+	}
+	if err := validateHTTPURL(key, quoteURL); err != nil {
+		return serverConfig{}, err
+	}
 	return serverConfig{
-		ListenAddress:  addr,
-		ScanMainnetURL: mainnet,
-		ScanTestnetURL: testnet,
-		RPCMainnetURL:  rpcMainnet,
-		RPCTestnetURL:  rpcTestnet,
+		WallFreeXQuoteURL: quoteURL,
+		ListenAddress:     addr,
+		ScanMainnetURL:    mainnet,
+		ScanTestnetURL:    testnet,
+		RPCMainnetURL:     rpcMainnet,
+		RPCTestnetURL:     rpcTestnet,
 	}, nil
 }
 

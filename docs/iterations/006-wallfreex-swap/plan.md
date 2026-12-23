@@ -80,13 +80,13 @@ func TestSnapshotAtReusesBlock(t *testing.T) {
 
 ### 2. WallFreeX 部署及路由候选
 
-- [ ] 新增 `internal/infra/wallfreex/client_test.go`、`routing_test.go`，修改 `cmd/defi-mcp/config_test.go`。用模拟 RPC 和 `httptest.Server` 验证两网部署、请求字段、两种金额方式以及配置优先级。
-- [ ] 运行 `go test -count=1 ./internal/infra/wallfreex ./cmd/defi-mcp`，确认尚不能读取新配置和候选路径。
-- [ ] 按[配置规范](../../standards/go-configuration.md)修改 `cmd/defi-mcp/config.go` 和 `.env.example`。复用 `configValue`、`validateHTTPURL`，核对[默认地址](design.md#服务分工与依赖)、文件覆盖、环境覆盖、空值及非法 URL。
-- [ ] 新增 `internal/infra/wallfreex/client.go`。按[两网部署](design.md#wallfreex-合约)核实链 ID、合约代码、Factory 和 WCFX 关联。复用 005 的 WCFX、Multicall3 和中间代币配置，单网核验失败只影响该网 WallFreeX。
-- [ ] 新增 `internal/infra/wallfreex/routing.go`。限制响应字节数和子请求耗时，为链上读取留出时间。只发网络、资产、方向和金额。读取结构化 `route`，忽略 `routeString` 和外部 calldata。
-- [ ] 复跑测试。拒绝错链、首尾不符、断路、无效费率、重复池、零分配、溢出和总量不符。区分超时、429、异常响应、无路径和父上下文取消，错误不含 URL 或响应原文。
-- [ ] 提交 `feat: 按网络核实 WallFreeX 部署并读取路由候选`。
+- [x] 新增 `internal/infra/wallfreex/client_test.go`、`routing_test.go`，修改 `cmd/defi-mcp/config_test.go`。用模拟 RPC 和 `httptest.Server` 验证两网部署、请求字段、两种金额方式以及配置优先级。
+- [x] 运行 `go test -count=1 ./internal/infra/wallfreex ./cmd/defi-mcp`，确认尚不能读取新配置和候选路径。
+- [x] 按[配置规范](../../standards/go-configuration.md)修改 `cmd/defi-mcp/config.go` 和 `.env.example`。复用 `configValue`、`validateHTTPURL`，核对[默认地址](design.md#服务分工与依赖)、文件覆盖、环境覆盖、空值及非法 URL。
+- [x] 新增 `internal/infra/wallfreex/client.go`。按[两网部署](design.md#wallfreex-合约)核实链 ID、合约代码、Factory 和 WCFX 关联。复用 005 的 WCFX、Multicall3 和中间代币配置，单网核验失败只影响该网 WallFreeX。
+- [x] 新增 `internal/infra/wallfreex/routing.go`。限制响应字节数和子请求耗时，为链上读取留出时间。只发网络、资产、方向和金额。读取结构化 `route`，忽略 `routeString` 和外部 calldata。
+- [x] 复跑测试。拒绝错链、首尾不符、断路、无效费率、重复池、零分配、溢出和总量不符。区分超时、429、异常响应、无路径和父上下文取消，错误不含 URL 或响应原文。
+- [x] 提交 `feat: 按网络核实 WallFreeX 部署并读取路由候选`。
 
 <details><summary>路由接口和配置测试</summary>
 
