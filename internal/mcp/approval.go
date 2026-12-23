@@ -60,10 +60,11 @@ func registerERC20ApprovalTool(server *mcp.Server, approvalService *service.Appr
 	}
 	schema.Properties["chainId"].Enum = []any{service.MainnetChainID, service.TestnetChainID}
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        prepareERC20ApprovalTool,
-		Description: "Prepare a standard ERC-20 approve transaction for a plugin wallet. Pass chainId 1030 or 71, owner, token contract, spender, and amount as a non-negative decimal integer string in the token minimum unit. Pass amount 0 to revoke the allowance. The service never signs or broadcasts.",
-		InputSchema: schema,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Name:         prepareERC20ApprovalTool,
+		Description:  "Simulate and prepare a standard ERC-20 approve transaction for a plugin wallet. Pass chainId 1030 or 71, owner, token contract, spender, and amount as a non-negative decimal integer string in the token minimum unit. Pass amount 0 to revoke the allowance. The service never signs or broadcasts. " + erc20WhitelistHint,
+		InputSchema:  schema,
+		OutputSchema: erc20PreparationSchema[service.ApprovalPreparation](),
+		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, prepareERC20Approval(approvalService))
 }
 

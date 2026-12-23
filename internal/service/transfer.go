@@ -34,6 +34,11 @@ type TransferPreparation struct {
 	QueriedAt     string               `json:"queriedAt"`
 }
 
+type ERC20TransferPreparation struct {
+	TransferPreparation
+	IsWhitelisted bool `json:"isWhitelisted"`
+}
+
 type TransferBalanceCheck struct {
 	Balance       string `json:"balance"`
 	Required      string `json:"required"`
@@ -175,47 +180,47 @@ func (s *TransferService) PrepareCFXTransferAll(ctx context.Context, chainID int
 	return s.prepareCFXTransfer(ctx, chainID, from, to, candidate, true)
 }
 
-func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int, from, to, token common.Address, amount *big.Int) (TransferPreparation, error) {
+func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int, from, to, token common.Address, amount *big.Int) (ERC20TransferPreparation, error) {
 	if err := validateTransferAddresses(chainID, from, to); err != nil {
-		return TransferPreparation{}, err
+		return ERC20TransferPreparation{}, err
 	}
 	if token == (common.Address{}) {
-		return TransferPreparation{}, errors.New("token address cannot be zero")
+		return ERC20TransferPreparation{}, errors.New("token address cannot be zero")
 	}
 	if err := validatePreparationAmount(amount); err != nil {
-		return TransferPreparation{}, err
+		return ERC20TransferPreparation{}, err
 	}
 	if s == nil || s.source == nil {
-		return TransferPreparation{}, errors.New("RPC source is unavailable")
+		return ERC20TransferPreparation{}, errors.New("RPC source is unavailable")
 	}
 	if err := checkTokenContract(ctx, s.source, chainID, token); err != nil {
-		return TransferPreparation{}, err
+		return ERC20TransferPreparation{}, err
 	}
 	tokenBalance, err := erc20Balance(ctx, s.source, chainID, token, from)
 	if err != nil {
-		return TransferPreparation{}, errReadToken
+		return ERC20TransferPreparation{}, errReadToken
 	}
 	if tokenBalance.Cmp(amount) < 0 {
 		gap := new(big.Int).Sub(amount, tokenBalance)
-		return TransferPreparation{}, preparationError(fmt.Sprintf("Insufficient ERC-20 balance for %s, short by %s minimum units. The CFX network fee has not been estimated.", token.Hex(), gap))
+		return ERC20TransferPreparation{}, preparationError(fmt.Sprintf("Insufficient ERC-20 balance for %s, short by %s minimum units. The CFX network fee has not been estimated.", token.Hex(), gap))
 	}
 	data, err := encodeERC20Transfer(to, amount)
 	if err != nil {
-		return TransferPreparation{}, errors.New("cannot encode ERC-20 transfer")
+		return ERC20TransferPreparation{}, errors.New("cannot encode ERC-20 transfer")
 	}
 	transaction := evmTransaction{From: from.Hex(), To: token.Hex(), Data: data}
-	gas, gasPrice, reservedFee, err := estimateFee(ctx, s.source, chainID, transaction)
+	gas, gasPrice, reservedFee, err := simulateAndEstimateERC20(ctx, s.source, chainID, transaction)
 	if err != nil {
-		return TransferPreparation{}, feeError(err)
+		return ERC20TransferPreparation{}, erc20PreparationError(err)
 	}
 	nativeBalance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
-		return TransferPreparation{}, errReadCFX
+		return ERC20TransferPreparation{}, errReadCFX
 	}
 	if err := feeShortfall(reservedFee, nativeBalance); err != nil {
-		return TransferPreparation{}, err
+		return ERC20TransferPreparation{}, err
 	}
-	return TransferPreparation{
+	prepared := TransferPreparation{
 		ChainID:   chainID,
 		From:      from.Hex(),
 		To:        to.Hex(),
@@ -235,16 +240,10 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 			GasPrice:    gasPrice.String(),
 			ReservedFee: reservedFee.String(),
 		},
-		WalletRequest: WalletRequest{
-			Method: "eth_sendTransaction",
-			Params: []WalletTransaction{{
-				From: from.Hex(),
-				To:   token.Hex(),
-				Data: data,
-			}},
-		},
-		QueriedAt: s.now().UTC().Format(time.RFC3339Nano),
-	}, nil
+		WalletRequest: transaction.walletRequest(),
+		QueriedAt:     s.now().UTC().Format(time.RFC3339Nano),
+	}
+	return ERC20TransferPreparation{TransferPreparation: prepared, IsWhitelisted: isWhitelistedToken(chainID, token)}, nil
 }
 
 func (s *TransferService) GetTransactionStatus(ctx context.Context, chainID int, txHash common.Hash) (TransactionStatus, error) {

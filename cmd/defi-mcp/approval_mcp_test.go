@@ -17,7 +17,7 @@ import (
 
 type mcpApprovalRPC struct{}
 
-func (mcpApprovalRPC) Call(_ context.Context, _ int, method string, result any, _ ...any) error {
+func (mcpApprovalRPC) Call(_ context.Context, _ int, method string, result any, args ...any) error {
 	value, ok := result.(*string)
 	if !ok {
 		return errors.New("unexpected RPC result type")
@@ -26,7 +26,19 @@ func (mcpApprovalRPC) Call(_ context.Context, _ int, method string, result any, 
 	case "eth_getCode":
 		*value = "0x6000"
 	case "eth_call":
-		*value = "0x" + strings.Repeat("00", 31) + "2a"
+		payload, err := json.Marshal(args[0])
+		var tx struct{ Data string }
+		if err != nil || json.Unmarshal(payload, &tx) != nil || len(tx.Data) < 10 {
+			return errors.New("invalid eth_call")
+		}
+		switch tx.Data[:10] {
+		case "0x70a08231", "0xdd62ed3e":
+			*value = "0x" + strings.Repeat("00", 31) + "2a"
+		case "0xa9059cbb", "0x095ea7b3":
+			*value = "0x" + strings.Repeat("00", 31) + "01"
+		default:
+			return errors.New("unexpected eth_call")
+		}
 	case "eth_estimateGas":
 		*value = "0x5208"
 	case "eth_gasPrice":

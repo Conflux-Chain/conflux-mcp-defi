@@ -17,6 +17,7 @@ import (
 const (
 	prepareCFXTransferTool   = "prepare_cfx_transfer"
 	prepareERC20TransferTool = "prepare_erc20_transfer"
+	erc20WhitelistHint       = "If isWhitelisted is false, ask the user to verify the network and token contract address. Listing does not guarantee safety."
 )
 
 type cfxTransferInput struct {
@@ -56,6 +57,15 @@ func registerCFXTransferTool(server *mcp.Server, transferService *service.Transf
 	}, prepareCFXTransfer(transferService))
 }
 
+func erc20PreparationSchema[T any]() *jsonschema.Schema {
+	schema, err := jsonschema.For[T](nil)
+	if err != nil {
+		panic(err)
+	}
+	schema.Properties["isWhitelisted"].Description = erc20WhitelistHint
+	return schema
+}
+
 func registerERC20TransferTool(server *mcp.Server, transferService *service.TransferService) {
 	schema, err := jsonschema.For[erc20TransferInput](nil)
 	if err != nil {
@@ -63,10 +73,11 @@ func registerERC20TransferTool(server *mcp.Server, transferService *service.Tran
 	}
 	schema.Properties["chainId"].Enum = []any{service.MainnetChainID, service.TestnetChainID}
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        prepareERC20TransferTool,
-		Description: "Prepare a standard ERC-20 transfer for a plugin wallet. Pass chainId 1030 or 71, from, to, token contract, and amount as a decimal integer string in the token minimum unit. The service never signs or broadcasts.",
-		InputSchema: schema,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Name:         prepareERC20TransferTool,
+		Description:  "Simulate and prepare a standard ERC-20 transfer for a plugin wallet. Pass chainId 1030 or 71, from, to, token contract, and amount as a decimal integer string in the token minimum unit. The service never signs or broadcasts. " + erc20WhitelistHint,
+		InputSchema:  schema,
+		OutputSchema: erc20PreparationSchema[service.ERC20TransferPreparation](),
+		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, prepareERC20Transfer(transferService))
 }
 
@@ -92,24 +103,24 @@ func prepareCFXTransfer(transferService *service.TransferService) func(context.C
 	}
 }
 
-func prepareERC20Transfer(transferService *service.TransferService) func(context.Context, *mcp.CallToolRequest, erc20TransferInput) (*mcp.CallToolResult, service.TransferPreparation, error) {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in erc20TransferInput) (*mcp.CallToolResult, service.TransferPreparation, error) {
+func prepareERC20Transfer(transferService *service.TransferService) func(context.Context, *mcp.CallToolRequest, erc20TransferInput) (*mcp.CallToolResult, service.ERC20TransferPreparation, error) {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in erc20TransferInput) (*mcp.CallToolResult, service.ERC20TransferPreparation, error) {
 		if transferService == nil {
-			return preparationResult(service.TransferPreparation{}, errors.New("transfer service unavailable"))
+			return preparationResult(service.ERC20TransferPreparation{}, errors.New("transfer service unavailable"))
 		}
 		ctx, cancel := context.WithTimeout(ctx, toolRPCTimeout)
 		defer cancel()
 		from, to, err := parseTransferAddresses(in.From, in.To)
 		if err != nil {
-			return nil, service.TransferPreparation{}, err
+			return nil, service.ERC20TransferPreparation{}, err
 		}
 		token, err := preparationAddress("token", in.Token)
 		if err != nil {
-			return nil, service.TransferPreparation{}, err
+			return nil, service.ERC20TransferPreparation{}, err
 		}
 		amount, err := preparationAmount(in.Amount, prepareERC20TransferTool)
 		if err != nil {
-			return nil, service.TransferPreparation{}, err
+			return nil, service.ERC20TransferPreparation{}, err
 		}
 		return preparationResult(transferService.PrepareERC20Transfer(ctx, in.ChainID, from, to, token, amount))
 	}

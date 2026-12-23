@@ -23,6 +23,10 @@ type evmTransaction struct {
 	Data  string `json:"data,omitempty"`
 }
 
+func (tx evmTransaction) walletRequest() WalletRequest {
+	return WalletRequest{Method: "eth_sendTransaction", Params: []WalletTransaction{WalletTransaction(tx)}}
+}
+
 func estimateFee(
 	ctx context.Context,
 	source infrarpc.Caller,
@@ -94,7 +98,36 @@ func checkTokenContract(ctx context.Context, source infrarpc.Caller, chainID int
 	return nil
 }
 
-// ERC-20 balanceOf and allowance return exactly one ABI word, even for zero.
+// Gas estimation does not check the boolean returned by transfer or approve.
+func simulateAndEstimateERC20(ctx context.Context, source infrarpc.Caller, chainID int, tx evmTransaction) (gas, gasPrice, reservedFee *big.Int, err error) {
+	if err := simulateERC20(ctx, source, chainID, tx); err != nil {
+		return nil, nil, nil, err
+	}
+	return estimateFee(ctx, source, chainID, tx)
+}
+
+// simulateERC20 requires a canonical ABI true from transfer or approve.
+// Preserve reverts for approval diagnostics without exposing the node's text.
+func simulateERC20(ctx context.Context, source infrarpc.Caller, chainID int, tx evmTransaction) error {
+	var raw string
+	if err := source.Call(ctx, chainID, "eth_call", &raw, tx, "latest"); err != nil {
+		var revert *infrarpc.RevertError
+		if errors.As(err, &revert) {
+			return revert
+		}
+		return preparationError("Cannot complete the ERC-20 simulation. Please retry.")
+	}
+	value, err := decodeERC20Uint256(raw, "simulation result")
+	if err != nil || value.BitLen() > 1 {
+		return preparationError("Cannot verify the ERC-20 simulation result. Check the token contract.")
+	}
+	if value.Sign() == 0 {
+		return preparationError("The token returned false during simulation. Check the transaction details.")
+	}
+	return nil
+}
+
+// A single ERC-20 uint256 or bool occupies exactly one ABI word, even for zero.
 func decodeERC20Uint256(raw, field string) (*big.Int, error) {
 	var word [32]byte
 	if err := hexutil.UnmarshalFixedText("uint256", []byte(raw), word[:]); err != nil {

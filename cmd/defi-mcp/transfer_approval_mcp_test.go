@@ -61,6 +61,10 @@ func preparationClient(t *testing.T, results map[string]any) (*mcp.ClientSession
 				return
 			}
 			key = tx.Data[:10]
+			// Allow the zero-amount probe to differ from the target approval.
+			if _, ok := results[tx.Data]; ok {
+				key = tx.Data
+			}
 		}
 		value, ok := results[key]
 		if !ok {
@@ -121,7 +125,8 @@ func TestTransferApprovalInputHintsBeforeRPC(t *testing.T) {
 func TestTransferApprovalFailureHints(t *testing.T) {
 	const cfx, token, allowance, approval = "prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"
 	word := func(n int) string { return fmt.Sprintf("0x%064x", n) }
-	defaults := map[string]any{"eth_getCode": "0x6000", "0x70a08231": word(101), "0xdd62ed3e": word(42), "0x095ea7b3": word(1), "eth_getBalance": "0x5", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"}
+	defaults := preparationSuccessResults()
+	defaults["eth_getBalance"] = "0x5"
 	fault := func(code int, data string) map[string]any {
 		return map[string]any{"code": code, "message": "sensitive execution reverted", "data": data}
 	}
@@ -140,27 +145,47 @@ func TestTransferApprovalFailureHints(t *testing.T) {
 		{"all exact", cfx, "all", "eth_getBalance", "0x8", "no CFX", 3},
 		{"token short", token, "100", "0x70a08231", word(80), "20 minimum units", 2},
 		{"token fee unknown", token, "100", "0x70a08231", word(80), "CFX network fee has not been estimated", 2},
-		{"token fee", token, "100", "eth_getBalance", "0x5", "3 Drip", 5},
-		{"set fee", approval, "100", "0xdd62ed3e", word(0), "3 Drip", 5},
-		{"change fee", approval, "100", "0xdd62ed3e", word(1), "3 Drip", 5},
-		{"revoke fee", approval, "0", "0xdd62ed3e", word(1), "3 Drip", 5},
+		{"token fee", token, "100", "eth_getBalance", "0x5", "3 Drip", 6},
+		{"transfer false", token, "100", "0xa9059cbb", word(0), "returned false", 3},
+		{"transfer empty", token, "100", "0xa9059cbb", "0x", "Cannot verify", 3},
+		{"transfer malformed", token, "100", "0xa9059cbb", word(2), "Cannot verify", 3},
+		{"transfer revert", token, "100", "0xa9059cbb", fault(3, "0x"), "rejected", 3},
+		{"transfer estimate revert", token, "100", "eth_estimateGas", fault(3, "0x"), "rejected", 4},
+		{"transfer node error", token, "100", "0xa9059cbb", fault(-32000, explicit), "simulation", 3},
+		{"balance reverted", token, "100", "0x70a08231", fault(3, "0x"), "read ERC-20 balance", 2},
+		{"set fee", approval, "100", "0xdd62ed3e", word(0), "3 Drip", 6},
+		{"change fee", approval, "100", "0xdd62ed3e", word(1), "3 Drip", 6},
+		{"revoke fee", approval, "0", "0xdd62ed3e", word(1), "3 Drip", 6},
+		{"approval false", approval, "100", "0x095ea7b3", word(0), "returned false", 3},
+		{"approval empty", approval, "100", "0x095ea7b3", "0x", "Cannot verify", 3},
+		{"revoke empty", approval, "0", "0x095ea7b3", "0x", "Cannot verify", 3},
+		{"approval malformed", approval, "100", "0x095ea7b3", word(1) + "00", "Cannot verify", 3},
+		{"approval rpc failure", approval, "100", "0x095ea7b3", fault(-32000, explicit), "simulation", 3},
+		{"approval must reset", approval, "100", "0x095ea7b3", fault(3, explicit), "must revoke", 3},
+		{"approval maybe reset", approval, "100", "0x095ea7b3", fault(3, "0x"), "may need", 4},
+		{"revoke revert", approval, "0", "0x095ea7b3", fault(3, "0x"), "rejected", 3},
+		{"allowance reverted", approval, "100", "0xdd62ed3e", fault(3, explicit), "read ERC-20 allowance", 2},
 		{"not deployed", allowance, "", "eth_getCode", "0x", "no token contract", 1},
 		{"invalid code", token, "100", "eth_getCode", "0xzz", "read token contract", 1},
 		{"allowance failure", allowance, "", "0xdd62ed3e", fault(-32000, "0x"), "read ERC-20 allowance", 2},
 		{"invalid balance", token, "100", "0x70a08231", "0x1", "read ERC-20 balance", 2},
 		{"balance failure", cfx, "100", "eth_getBalance", fault(-32000, "0x"), "read CFX balance", 1},
-		{"gas price", approval, "100", "eth_gasPrice", "0x", "gas price", 4},
-		{"bad gas", approval, "100", "eth_estimateGas", "0x", "estimate gas", 3},
-		{"node error", approval, "100", "eth_estimateGas", fault(-32000, explicit), "estimate gas", 3},
-		{"must reset", approval, "100", "eth_estimateGas", fault(3, explicit), "must revoke", 3},
-		{"maybe reset", approval, "100", "eth_estimateGas", fault(3, "0x"), "may need", 4},
-		{"cannot confirm", approval, "100", "eth_estimateGas", fault(3, "0x"), "retry", 4},
+		{"gas price", approval, "100", "eth_gasPrice", "0x", "gas price", 5},
+		{"bad gas", approval, "100", "eth_estimateGas", "0x", "estimate gas", 4},
+		{"node error", approval, "100", "eth_estimateGas", fault(-32000, explicit), "estimate gas", 4},
+		{"must reset", approval, "100", "eth_estimateGas", fault(3, explicit), "must revoke", 4},
+		{"maybe reset", approval, "100", "eth_estimateGas", fault(3, "0x"), "may need", 5},
+		{"cannot confirm", approval, "100", "eth_estimateGas", fault(3, "0x"), "retry", 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			results := maps.Clone(defaults)
 			results[tc.key] = tc.result
-			if tc.name == "cannot confirm" {
-				results["0x095ea7b3"] = "0x"
+			zeroApproval := "0x095ea7b3" + fmt.Sprintf("%064s%064x", transferTo[2:], 0)
+			switch tc.name {
+			case "cannot confirm":
+				results[zeroApproval] = "0x"
+			case "approval maybe reset":
+				results[zeroApproval] = word(1)
 			}
 			session, count := preparationClient(t, results)
 			args := transferArguments(tc.tool)
@@ -175,11 +200,24 @@ func TestTransferApprovalFailureHints(t *testing.T) {
 	}
 }
 
+func preparationSuccessResults() map[string]any {
+	return map[string]any{
+		"eth_getCode": "0x6000", "eth_getBalance": "0x6c", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2",
+		"0x70a08231": fmt.Sprintf("0x%064x", 101), "0xdd62ed3e": fmt.Sprintf("0x%064x", 42),
+		"0xa9059cbb": fmt.Sprintf("0x%064x", 1), "0x095ea7b3": fmt.Sprintf("0x%064x", 1),
+	}
+}
+
 func TestTransferApprovalSuccessfulResults(t *testing.T) {
-	session, _ := preparationClient(t, map[string]any{"eth_getCode": "0x6000", "0x70a08231": fmt.Sprintf("0x%064x", 101), "0xdd62ed3e": fmt.Sprintf("0x%064x", 42), "eth_getBalance": "0x6c", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"})
+	session, _ := preparationClient(t, preparationSuccessResults())
 	for _, name := range []string{"prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"} {
 		args := transferArguments(name)
 		got := callMCPTool(t, t.Context(), session, name, args)
+		if name == "prepare_cfx_transfer" || name == "get_erc20_allowance" {
+			if _, ok := got["isWhitelisted"]; ok {
+				t.Fatal("unexpected whitelist flag", name)
+			}
+		}
 		if name == "get_erc20_allowance" {
 			if got["allowance"] != "42" {
 				t.Fatal(got)
@@ -197,17 +235,107 @@ func TestTransferApprovalSuccessfulResults(t *testing.T) {
 	}
 }
 
+func TestPreparationWhitelistSchema(t *testing.T) {
+	session, _ := preparationClient(t, nil)
+	list, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		switch tool.Name {
+		case "prepare_erc20_transfer", "prepare_erc20_approval":
+			out := schemaFromTool(t, tool.OutputSchema)
+			flag := out.Properties["isWhitelisted"]
+			if flag == nil || flag.Type != "boolean" || !containsString(out.Required, "isWhitelisted") {
+				t.Errorf("%s must return a boolean isWhitelisted", tool.Name)
+				continue
+			}
+			for _, text := range []string{flag.Description, tool.Description} {
+				for _, hint := range []string{"false", "network", "contract", "safety"} {
+					if !strings.Contains(text, hint) {
+						t.Errorf("%s missing %q in %q", tool.Name, hint, text)
+					}
+				}
+			}
+		case "prepare_cfx_transfer", "get_erc20_allowance":
+			if schemaFromTool(t, tool.OutputSchema).Properties["isWhitelisted"] != nil {
+				t.Errorf("%s must not expose token preparation flags", tool.Name)
+			}
+		}
+	}
+}
+
+func TestPreparationWhitelistByNetwork(t *testing.T) {
+	const testnetUSDT = "0x7d682e65efc5c13bf4e394b8f376c48e6bae0355"
+	for _, op := range []struct {
+		name, tool, amount string
+		current            int
+	}{
+		{"transfer", "prepare_erc20_transfer", "100", 0},
+		{"set", "prepare_erc20_approval", "100", 0},
+		{"adjust", "prepare_erc20_approval", "100", 42},
+		{"revoke", "prepare_erc20_approval", "0", 42},
+	} {
+		t.Run(op.name, func(t *testing.T) {
+			results := preparationSuccessResults()
+			results["0xdd62ed3e"] = fmt.Sprintf("0x%064x", op.current)
+			session, calls := preparationClient(t, results)
+			for _, tc := range []struct {
+				chain int
+				token string
+				want  bool
+			}{
+				{1030, "0x" + strings.ToUpper(swapUSDT[2:]), true},
+				{1030, testnetUSDT, false},
+				{71, testnetUSDT, true},
+				{71, swapUSDT, false},
+			} {
+				args := transferArguments(op.tool)
+				args["chainId"], args["amount"], args["token"] = tc.chain, op.amount, tc.token
+				before := calls.Load()
+				got := callMCPTool(t, t.Context(), session, op.tool, args)
+				if got["isWhitelisted"] != tc.want || got["walletRequest"] == nil || calls.Load()-before != 6 {
+					t.Errorf("chain=%d token=%s flag=%v want=%v calls=%d", tc.chain, tc.token, got["isWhitelisted"], tc.want, calls.Load()-before)
+				}
+			}
+		})
+	}
+}
+
 type preparationDeadlineRPC struct {
-	mu        sync.Mutex
-	deadlines []time.Time
+	mu                  sync.Mutex
+	deadlines           []time.Time
+	timeoutAtSimulation bool
 }
 
 func (r *preparationDeadlineRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
 	deadline, _ := ctx.Deadline()
 	r.mu.Lock()
 	r.deadlines = append(r.deadlines, deadline)
+	timedOut := r.timeoutAtSimulation && method == "eth_call" && len(r.deadlines) == 3
 	r.mu.Unlock()
+	if timedOut {
+		return context.DeadlineExceeded
+	}
 	return mcpApprovalRPC{}.Call(ctx, id, method, result, args...)
+}
+
+func TestTransferApprovalSimulationTimeout(t *testing.T) {
+	for _, name := range []string{"prepare_erc20_transfer", "prepare_erc20_approval"} {
+		t.Run(name, func(t *testing.T) {
+			r := &preparationDeadlineRPC{timeoutAtSimulation: true}
+			session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(r), service.NewApprovalService(r), nil, nil))
+			defer cleanup()
+			args := transferArguments(name)
+			args["amount"] = "10"
+			checkMCPError(t, ctx, session, name, args, "simulation. Please retry")
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.deadlines) != 3 {
+				t.Fatalf("unexpected RPC count after timeout: %d", len(r.deadlines))
+			}
+		})
+	}
 }
 
 func TestTransferApprovalRPCDeadline(t *testing.T) {

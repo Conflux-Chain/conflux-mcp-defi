@@ -3,6 +3,9 @@ package service
 import (
 	"errors"
 	"slices"
+	"strings"
+
+	"github.com/ethereum/go-ethereum/common"
 )
 
 const (
@@ -27,4 +30,12 @@ func ListWhitelistedTokens(chainID int) ([]Token, error) {
 	default:
 		return nil, errors.New("unsupported chainId")
 	}
+}
+
+func isWhitelistedToken(chainID int, token common.Address) bool {
+	tokens, _ := ListWhitelistedTokens(chainID)
+	address := token.Hex()
+	return slices.ContainsFunc(tokens, func(t Token) bool {
+		return strings.EqualFold(t.Address, address)
+	})
 }

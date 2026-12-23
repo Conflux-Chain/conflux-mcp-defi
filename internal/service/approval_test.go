@@ -23,6 +23,9 @@ type fakeApprovalRPC struct {
 	gasPrice     string
 	balance      string
 	methodErrors map[string]error
+	target       string
+	targetErr    error
+	targetChain  int
 	probe        string
 	probeErr     error
 	probeChain   int
@@ -50,6 +53,14 @@ func (f *fakeApprovalRPC) Call(_ context.Context, chainID int, method string, re
 		case strings.HasPrefix(tx.Data, "0xdd62ed3e"):
 			value = f.allowance
 		case strings.HasPrefix(tx.Data, "0x095ea7b3"):
+			if len(f.args[method]) == 2 {
+				f.targetChain = chainID
+				if f.targetErr != nil {
+					return f.targetErr
+				}
+				value = f.target
+				break
+			}
 			f.probeChain = chainID
 			if f.probeErr != nil {
 				return f.probeErr
@@ -76,7 +87,7 @@ func (f *fakeApprovalRPC) Call(_ context.Context, chainID int, method string, re
 }
 
 func approvalFixture() (*fakeApprovalRPC, common.Address, common.Address, common.Address) {
-	return &fakeApprovalRPC{code: "0x6000", allowance: common.BigToHash(big.NewInt(42)).Hex(), gas: "0xea60", gasPrice: "0x2", balance: "0x100000"},
+	return &fakeApprovalRPC{code: "0x6000", allowance: common.BigToHash(big.NewInt(42)).Hex(), target: common.BigToHash(big.NewInt(1)).Hex(), gas: "0xea60", gasPrice: "0x2", balance: "0x100000"},
 		common.HexToAddress("0x1111111111111111111111111111111111111111"),
 		common.HexToAddress("0x2222222222222222222222222222222222222222"),
 		common.HexToAddress("0x3333333333333333333333333333333333333333")
@@ -114,13 +125,17 @@ func TestPrepareERC20ApprovalBuildsApproveRequest(t *testing.T) {
 	if got.CurrentAllowance != "42" || got.TargetAllowance != "1000" || got.FeeEstimate.ReservedFee != "144000" {
 		t.Fatalf("unexpected preparation: %+v", got)
 	}
-	if strings.Join(source.calls, ",") != "eth_getCode,eth_call,eth_estimateGas,eth_gasPrice,eth_getBalance" {
+	if strings.Join(source.calls, ",") != "eth_getCode,eth_call,eth_call,eth_estimateGas,eth_gasPrice,eth_getBalance" {
 		t.Fatalf("unexpected RPC call order: %v", source.calls)
 	}
 	if got.WalletRequest.Method != "eth_sendTransaction" || len(got.WalletRequest.Params) != 1 {
 		t.Fatalf("unexpected wallet request: %+v", got.WalletRequest)
 	}
 	tx := got.WalletRequest.Params[0]
+	simulation := source.args["eth_call"][1]
+	if source.targetChain != 1030 || simulation[1] != "latest" || simulation[0] != evmTransaction(tx) || source.args["eth_estimateGas"][0][0] != evmTransaction(tx) {
+		t.Fatal("simulation, estimate and wallet must use the same approval", source.args, tx)
+	}
 	if tx.From != owner.Hex() || tx.To != token.Hex() || tx.Value != "" || !strings.HasPrefix(tx.Data, "0x095ea7b3") {
 		t.Fatalf("unexpected approval transaction: %+v", tx)
 	}
@@ -144,8 +159,38 @@ func TestPrepareERC20ApprovalAllowsZeroWithoutTokenBalance(t *testing.T) {
 	if got.TargetAllowance != "0" || !strings.HasPrefix(got.WalletRequest.Params[0].Data, "0x095ea7b3") || !strings.HasSuffix(got.WalletRequest.Params[0].Data, strings.Repeat("0", 64)) {
 		t.Fatalf("unexpected zero approval: %+v", got)
 	}
-	if calls := source.args["eth_call"]; len(calls) != 1 || !strings.HasPrefix(calls[0][0].(evmTransaction).Data, "0xdd62ed3e") {
-		t.Fatal("expected only allowance", calls)
+	if calls := source.args["eth_call"]; len(calls) != 2 || calls[1][0] != evmTransaction(got.WalletRequest.Params[0]) {
+		t.Fatal("expected allowance and simulated zero approval", calls)
+	}
+}
+
+func TestApprovalRequiresSuccessfulTargetSimulation(t *testing.T) {
+	for _, amounts := range []struct{ current, target int64 }{{0, 10}, {42, 42}, {42, 100}, {42, 0}} {
+		for _, tc := range []struct {
+			raw   string
+			fault error
+			hint  string
+		}{
+			{common.Hash{}.Hex(), nil, "returned false"},
+			{"0x", nil, "Cannot verify"},
+			{"0x01", nil, "Cannot verify"},
+			{fmt.Sprintf("0x%064x", 2), nil, "Cannot verify"},
+			{"", context.DeadlineExceeded, "retry"},
+			{"", errors.New("sensitive execution reverted"), "retry"},
+		} {
+			s, owner, token, spender := approvalFixture()
+			s.allowance = fmt.Sprintf("0x%064x", amounts.current)
+			s.target, s.targetErr = tc.raw, tc.fault
+			s.probe = fmt.Sprintf("0x%064x", 1)
+			out, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 71, owner, token, spender, big.NewInt(amounts.target))
+			if err == nil || len(out.WalletRequest.Params) != 0 || len(s.calls) != 3 || s.targetChain != 71 {
+				t.Fatalf("%v result=%q calls=%v err=%v", amounts, tc.raw, s.calls, err)
+			}
+			msg := PublicPreparationError(err).Error()
+			if !strings.Contains(msg, tc.hint) || strings.Contains(msg, "revok") || strings.Contains(msg, "sensitive") {
+				t.Fatal(amounts, tc, msg)
+			}
+		}
 	}
 }
 
@@ -198,48 +243,63 @@ func TestApprovalAdjustmentEvidence(t *testing.T) {
 		{"bad spender", revert("94280d62" + word[2:]), "", nil, "spender"},
 		{"paused", approvalRevertReason("Pausable: paused"), "", nil, "paused"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, owner, token, spender := approvalFixture()
-			s.methodErrors = map[string]error{"eth_estimateGas": tc.fault}
-			if tc.fault == nil {
-				s.gas = "0x"
+		for _, phase := range []string{"simulation", "estimate"} {
+			if phase == "simulation" && tc.fault == nil {
+				continue // Malformed gas applies only to the estimate.
 			}
-			s.probe, s.probeErr = tc.probe, tc.probeErr
-			out, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 71, owner, token, spender, big.NewInt(43))
-			if err == nil || out.WalletRequest.Method != "" {
-				t.Fatal(err, out)
-			}
-			msg := PublicPreparationError(err).Error()
-			if !strings.Contains(msg, tc.hint) || strings.Contains(msg, explicit) || (tc.hint != "must revoke" && tc.hint != "may need" && strings.Contains(msg, "revok")) {
-				t.Errorf("wrong hint: %s", msg)
-			}
-			want := "eth_getCode,eth_call,eth_estimateGas"
-			if tc.probe != "" {
-				want += ",eth_call"
-			}
-			if strings.Join(s.calls, ",") != want {
-				t.Fatalf("calls=%v, want %s", s.calls, want)
-			}
-			if tc.probe != "" {
-				args := s.args["eth_call"][1]
-				tx := args[0].(evmTransaction)
-				expected := "0x095ea7b3" + strings.Repeat("0", 24) + spender.Hex()[2:] + strings.Repeat("0", 64)
-				if s.probeChain != 71 || tx.From != owner.Hex() || tx.To != token.Hex() || tx.Data != expected || tx.Value != "" || args[1] != "latest" {
-					t.Fatal("wrong probe", args)
+			t.Run(phase+"/"+tc.name, func(t *testing.T) {
+				s, owner, token, spender := approvalFixture()
+				want := "eth_getCode,eth_call,eth_call"
+				if phase == "simulation" {
+					s.targetErr = tc.fault
+				} else {
+					want += ",eth_estimateGas"
+					s.methodErrors = map[string]error{"eth_estimateGas": tc.fault}
 				}
-			}
-		})
+				if tc.fault == nil {
+					s.gas = "0x"
+				}
+				s.probe, s.probeErr = tc.probe, tc.probeErr
+				out, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 71, owner, token, spender, big.NewInt(43))
+				if err == nil || out.WalletRequest.Method != "" {
+					t.Fatal(err, out)
+				}
+				msg := PublicPreparationError(err).Error()
+				if !strings.Contains(msg, tc.hint) || strings.Contains(msg, explicit) || (tc.hint != "must revoke" && tc.hint != "may need" && strings.Contains(msg, "revok")) {
+					t.Errorf("wrong hint: %s", msg)
+				}
+				if tc.probe != "" {
+					want += ",eth_call"
+				}
+				if strings.Join(s.calls, ",") != want {
+					t.Fatalf("calls=%v, want %s", s.calls, want)
+				}
+				if tc.probe != "" {
+					args := s.args["eth_call"][2]
+					tx := args[0].(evmTransaction)
+					expected := "0x095ea7b3" + strings.Repeat("0", 24) + spender.Hex()[2:] + strings.Repeat("0", 64)
+					if s.probeChain != 71 || tx.From != owner.Hex() || tx.To != token.Hex() || tx.Data != expected || tx.Value != "" || args[1] != "latest" {
+						t.Fatal("wrong probe", args)
+					}
+				}
+			})
+		}
 	}
 }
 
 func TestApprovalProbeOnlyForNonzeroChanges(t *testing.T) {
 	for _, tc := range []struct{ from, to int64 }{{0, 10}, {10, 10}, {10, 0}} {
-		s, owner, token, spender := approvalFixture()
-		s.allowance = common.BigToHash(big.NewInt(tc.from)).Hex()
-		s.methodErrors = map[string]error{"eth_estimateGas": &infrarpc.RevertError{}}
-		_, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 1030, owner, token, spender, big.NewInt(tc.to))
-		if err == nil || strings.Contains(err.Error(), "revok") || len(s.calls) != 3 {
-			t.Errorf("%v calls=%v err=%v", tc, s.calls, err)
+		for _, at := range []int{3, 4} {
+			s, owner, token, spender := approvalFixture()
+			s.allowance = common.BigToHash(big.NewInt(tc.from)).Hex()
+			if at == 3 {
+				s.targetErr = &infrarpc.RevertError{}
+			}
+			s.methodErrors = map[string]error{"eth_estimateGas": &infrarpc.RevertError{}}
+			_, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 1030, owner, token, spender, big.NewInt(tc.to))
+			if err == nil || !strings.Contains(PublicPreparationError(err).Error(), "rejected") || strings.Contains(err.Error(), "revok") || len(s.calls) != at {
+				t.Errorf("%v calls=%v err=%v", tc, s.calls, err)
+			}
 		}
 	}
 }
@@ -305,8 +365,8 @@ func TestApprovalFeeWithoutTokenBalance(t *testing.T) {
 			t.Errorf("%v: %v", tc, err)
 		}
 		calls := s.args["eth_call"]
-		if len(calls) != 1 || !strings.HasPrefix(calls[0][0].(evmTransaction).Data, "0xdd62ed3e") {
-			t.Fatal("expected only allowance", calls)
+		if len(calls) != 2 || !strings.HasPrefix(calls[0][0].(evmTransaction).Data, "0xdd62ed3e") || !strings.HasPrefix(calls[1][0].(evmTransaction).Data, "0x095ea7b3") {
+			t.Fatal("expected allowance and target approval", calls)
 		}
 	}
 }

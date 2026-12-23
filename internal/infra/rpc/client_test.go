@@ -93,7 +93,7 @@ func TestClientReturnsRPCError(t *testing.T) {
 	}
 }
 
-func TestClientEstimateRevertEvidence(t *testing.T) {
+func TestClientRevertEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		code   int
@@ -114,14 +114,17 @@ func TestClientEstimateRevertEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer client.Close()
-			var gas string
-			err = client.Call(t.Context(), 1030, "eth_estimateGas", &gas)
-			var revert *RevertError
-			if err == nil || strings.Contains(err.Error(), "sensitive") || strings.Contains(err.Error(), "deadbeef") || errors.As(err, &revert) != tc.revert {
-				t.Fatalf("expected sanitized error with revert=%v, got %v", tc.revert, err)
-			}
-			if tc.revert && hexutil.Encode(revert.Data) != tc.data {
-				t.Fatal("lost revert data")
+			for _, method := range []string{"eth_estimateGas", "eth_call", "eth_getCode"} {
+				var raw string
+				err = client.Call(t.Context(), 1030, method, &raw)
+				var revert *RevertError
+				want := tc.revert && method != "eth_getCode"
+				if err == nil || strings.Contains(err.Error(), "sensitive") || strings.Contains(err.Error(), "deadbeef") || errors.As(err, &revert) != want {
+					t.Fatalf("%s expected sanitized error with revert=%v, got %v", method, want, err)
+				}
+				if want && hexutil.Encode(revert.Data) != tc.data {
+					t.Fatal("lost revert data")
+				}
 			}
 		})
 	}
@@ -151,6 +154,11 @@ func TestClientHonorsContextCancellation(t *testing.T) {
 		t.Fatalf("got %v, want context deadline exceeded", err)
 	}
 	<-started
+	cancelled, stop := context.WithCancel(t.Context())
+	stop()
+	if err := client.Call(cancelled, 1030, "eth_call", &result); err != context.Canceled {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
 }
 
 func TestNewClientRejectsInvalidEndpoint(t *testing.T) {
