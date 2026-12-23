@@ -8,4 +8,4 @@
 | 004 | ERC-20 授权管理 · [Spec](004-erc20-approvals/spec.md) · [Design](004-erc20-approvals/design.md) · [Plan](004-erc20-approvals/plan.md) |
 | 005 | Swappi 询价、兑换及通用交易结果核验 · [Spec](005-swappi-swap/spec.md) · [Design](005-swappi-swap/design.md) · [Plan](005-swappi-swap/plan.md) |
 | 006 | WallFreeX 接入及跨 DEX 比价 · [Spec](006-wallfreex-swap/spec.md) · [Design](006-wallfreex-swap/design.md) · [Plan](006-wallfreex-swap/plan.md) |
-| 007 | PoS Pool 查询、质押操作及资产总览补全 |
+| 007 | PoS Pool 查询、质押操作及资产总览补全 · [Spec](007-pos-pool/spec.md) |
