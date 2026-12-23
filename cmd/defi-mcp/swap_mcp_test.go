@@ -397,6 +397,32 @@ func TestSwapValidationBeforeRPC(t *testing.T) {
 	q := swapQuoteArgs()
 	q["dex"], q["quotedAmount"] = "swappi", "998"
 	prepare := map[string]any{"chainId": 1030, "from": swapOwner, "quote": q, "slippageBps": 50}
+	for _, value := range []any{"", nil, "other", 1} {
+		invalid := swapQuoteArgs()
+		invalid["dex"] = value
+		checkMCPError(t, ctx, session, "quote_swap", invalid, "dex")
+	}
+	for _, value := range []any{"", nil, "other", "all", 0} {
+		invalid := maps.Clone(q)
+		if value == nil {
+			delete(invalid, "dex")
+		} else {
+			invalid["dex"] = value
+		}
+		args := maps.Clone(prepare)
+		args["quote"] = invalid
+		checkMCPError(t, ctx, session, "prepare_swap", args, "dex")
+	}
+	for _, field := range []string{"path", "blockHash", "blockNumber", "routes", "data"} {
+		invalid := maps.Clone(q)
+		invalid[field] = "sensitive"
+		args := maps.Clone(prepare)
+		args["quote"] = invalid
+		checkMCPError(t, ctx, session, "prepare_swap", args, "quote")
+	}
+	duplicate := maps.Clone(prepare)
+	duplicate["dex"] = "swappi"
+	checkMCPError(t, ctx, session, "prepare_swap", duplicate, "dex")
 	for _, field := range []string{"chainId", "slippageBps"} {
 		args := maps.Clone(prepare)
 		delete(args, field)

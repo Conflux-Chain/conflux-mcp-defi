@@ -11,10 +11,12 @@
 | 资产管理 | CFX 和 ERC-20 余额及 USDT 估值、[Token 白名单](docs/iterations/001-token-whitelist/whitelist.md)、ERC-20 授权查询与准备 | DeFi 协议资产汇总 |
 | 转账 | 准备 CFX 转账（含全部转出）和 ERC-20 转账 | — |
 | 交易查询 | 单笔交易执行状态、确认数、`safe` 和 `finalized` 状态、发起地址的 CFX 和 ERC-20 净收付、实际网络费 | — |
-| DEX | Swappi 询价与兑换准备，支持固定投入和固定产出、直兑和多跳兑换 | WallFreeX 询价与兑换、跨平台比价 |
+| DEX | Swappi 和 WallFreeX 询价、比价与兑换准备，支持固定投入和固定产出、直兑和多跳、WallFreeX 拆单 | — |
 | PoS Pool | — | 质押查询、质押、解除质押、提取本金、领取收益 |
 
 钱包余额来自 ConfluxScan 索引，可能滞后或遗漏。
+
+`quote_swap` 省略 `dex` 时仍查 Swappi。将选中的 `quotes[i].quote` 传给 `prepare_swap`，详见[报价回传与复核](docs/iterations/006-wallfreex-swap/design.md#报价回传与复核)。
 
 ## 本地运行
 

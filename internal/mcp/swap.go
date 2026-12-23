@@ -16,6 +16,7 @@ const (
 )
 
 type quoteSwapInput struct {
+	DEX       string `json:"dex,omitempty" jsonschema:"swappi (default), wallfreex, or all for comparison"`
 	ChainID   int    `json:"chainId" jsonschema:"Conflux eSpace mainnet (1030) or testnet (71)"`
 	TokenIn   string `json:"tokenIn" jsonschema:"CFX or a nonzero ERC-20 contract address"`
 	TokenOut  string `json:"tokenOut" jsonschema:"CFX or a nonzero ERC-20 contract address"`
@@ -49,20 +50,23 @@ func schemaWithQuote[T any]() *jsonschema.Schema {
 	}
 	quote.Properties["chainId"].Enum = s.Properties["chainId"].Enum
 	requireSwapAmount(quote)
+	quote.Properties["dex"].Enum = []any{"swappi", "wallfreex"}
+	quote.Properties["quotedAmount"].Pattern = quote.Properties["amountIn"].Pattern
 	return s
 }
 
 func registerSwapTools(server *mcp.Server, swaps *service.SwapService) {
 	quote := chainSchema[quoteSwapInput]()
 	requireSwapAmount(quote)
+	quote.Properties["dex"].Enum = []any{"swappi", "wallfreex", "all"}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:         quoteSwapTool,
-		Description:  "Quote a Swappi swap on Conflux eSpace (chainId 1030 or 71). Use CFX or standard ERC-20 addresses and exactly one of amountIn or amountOut in minimum units. quotedAmount is the other amount. No wallet is required. Review the route, price impact and warnings. Quotes do not lock prices.",
+		Description:  "Quote a swap without a wallet on Conflux eSpace (1030 or 71). Use dex swappi (default), wallfreex or all. Specify CFX or standard ERC-20 addresses and one fixed amount in minimum units. Compare quotedAmount as integers: higher for amountIn, lower for amountOut. Equal amounts tie. If failures is present, comparison is incomplete. Review routes, price impact and warnings. Pass the selected quotes[i].quote to prepare_swap. Quotes do not lock prices.",
 		InputSchema:  quote,
 		OutputSchema: schemaWithQuote[service.SwapQuotes](),
 		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in quoteSwapInput) (*mcp.CallToolResult, service.SwapQuotes, error) {
-		request := service.SwapQuoteRequest{ChainID: in.ChainID, TokenIn: in.TokenIn, TokenOut: in.TokenOut}
+		request := service.SwapQuoteRequest{ChainID: in.ChainID, DEX: in.DEX, TokenIn: in.TokenIn, TokenOut: in.TokenOut}
 		var err error
 		if in.AmountIn != "" {
 			request.AmountIn, err = parseAmount(strings.TrimLeft(in.AmountIn, "0"), false)
@@ -83,7 +87,7 @@ func registerSwapTools(server *mcp.Server, swaps *service.SwapService) {
 	prepare.Properties["slippageBps"].Maximum = &maxBps
 	mcp.AddTool(server, &mcp.Tool{
 		Name:         prepareSwapTool,
-		Description:  "Recheck a Swappi quote on Conflux eSpace (chainId 1030 or 71) with user-confirmed slippageBps. For quote_updated, ask the user to confirm the new quote. For approval_required, confirm approvalArgs with the user, pass them to prepare_erc20_approval and retry after execution. Only ready returns a walletRequest. The service never signs or broadcasts.",
+		Description:  "Recheck the selected quote.dex (swappi or wallfreex, never all) on Conflux eSpace (chainId 1030 or 71) with user-confirmed slippageBps. For quote_updated, ask the user to confirm the new quote. For approval_required, confirm approvalArgs with the user, pass them to prepare_erc20_approval and retry after execution. Only ready returns a walletRequest. The service never signs or broadcasts.",
 		InputSchema:  prepare,
 		OutputSchema: schemaWithQuote[service.SwapPreparation](),
 		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true},

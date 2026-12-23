@@ -338,12 +338,12 @@ func TestSwapLimitsByRoute(t *testing.T) {
 
 ### 7. 开放 MCP 平台选择
 
-- [ ] 扩展 `cmd/defi-mcp/swap_mcp_test.go`，新增 `wallfreex_mcp_test.go`。用标准客户端和模拟上游检查工具列表、只读声明、Schema、文本 JSON 和结构化结果。
-- [ ] 运行 `go test -count=1 ./cmd/defi-mcp -run 'Test(Swap|WallFreeX)'`，确认双平台请求尚未开放。
-- [ ] 修改 `cmd/defi-mcp/main.go`，逐网核实部署，隔离失败并随进程取消。修改 `internal/mcp/swap.go`、`server.go`，开放[平台参数](design.md#mcp-接口)，同步工具说明、Schema 和脱敏错误。询价省略 `dex` 时只查 Swappi，显式空值报错。
-- [ ] 覆盖错误网络、双金额、未知平台、准备时缺少 `quote.dex` 或传 `all`、重复顶层 `dex` 和注入路径或交易数据。确认均未访问上游。
-- [ ] 串联比价、选择任一平台、准备、授权准备和再次复核。验证部分成功可继续、全部失败逐家说明。按[工具规范](../../standards/mcp-tool-spec.md)检查无 `bestDex`、`comparison` 或敏感上游信息。
-- [ ] 复跑测试。更新 `README.md` 的 DEX 功能表，用一行说明旧请求和 `quotes[i].quote` 读取方式，链接[迁移说明](design.md#报价回传与复核)。提交 `feat: 开放 MCP 双平台询价和指定平台兑换准备`。
+- [x] 扩展 `cmd/defi-mcp/swap_mcp_test.go`，新增 `wallfreex_mcp_test.go`。用标准客户端和模拟上游检查工具列表、只读声明、Schema、文本 JSON 和结构化结果。
+- [x] 运行 `go test -count=1 ./cmd/defi-mcp -run 'Test(Swap|WallFreeX)'`，确认双平台请求尚未开放。
+- [x] 修改 `cmd/defi-mcp/main.go`，逐网核实部署，隔离失败并随进程取消。修改 `internal/mcp/swap.go`、`server.go`，开放[平台参数](design.md#mcp-接口)，同步工具说明、Schema 和脱敏错误。询价省略 `dex` 时只查 Swappi，显式空值报错。
+- [x] 覆盖错误网络、双金额、未知平台、准备时缺少 `quote.dex` 或传 `all`、重复顶层 `dex` 和注入路径或交易数据。确认均未访问上游。
+- [x] 串联比价、选择任一平台、准备、授权准备和再次复核。验证部分成功可继续、全部失败逐家说明。按[工具规范](../../standards/mcp-tool-spec.md)检查无 `bestDex`、`comparison` 或敏感上游信息。
+- [x] 复跑测试。更新 `README.md` 的 DEX 功能表，用一行说明旧请求和 `quotes[i].quote` 读取方式，链接[迁移说明](design.md#报价回传与复核)。提交 `feat: 开放 MCP 双平台询价和指定平台兑换准备`。
 
 <details><summary>平台枚举和上游调用次数测试</summary>
 
