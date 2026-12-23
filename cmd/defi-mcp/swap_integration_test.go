@@ -112,7 +112,7 @@ func TestSwapReadOnlyIntegration(t *testing.T) {
 		if err := client.Refresh(ctx, r.id); err != nil {
 			t.Fatal(err)
 		}
-		session, _, closeSession := servicesMCPClient(t, newHandlerWithServices(nil, nil, nil, service.NewSwapService(client, r), nil))
+		session, _, closeSession := servicesMCPClient(t, newHandlerWithServices(nil, nil, nil, service.NewSwapService(client, nil, r), nil))
 		defer closeSession()
 		usdt, other := swapUSDT, mainUSDT0
 		approvalToken, approvalAmount := mainUSDT0, "10000"

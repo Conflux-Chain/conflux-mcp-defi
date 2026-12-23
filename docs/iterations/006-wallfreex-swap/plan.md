@@ -234,14 +234,14 @@ func TestSwapDefaultQuote(t *testing.T) {
 
 ### 5. 双平台询价与价格影响
 
-- [ ] 扩展 `internal/service/swap_quote_test.go`、`swap_wallfreex_test.go`，新增 `swap_impact_test.go`。记录候选请求、读区块及两家合约的调用顺序。覆盖较旧 API 区块、超时回退、重组、同价、相差一个最小单位和单方或双方失败。
-- [ ] 运行 `go test -race -count=1 ./internal/service -run 'Test(QuoteSwap|WallFreeX|SwapImpact)'`，确认缺少平台分发及拆单风险判断。
-- [ ] 修改 `internal/service/swap_quote.go`。给 `SwapQuoteRequest` 增加 `DEX string`，给 `SwapService` 注入 WallFreeX 客户端。同步修改 `cmd/defi-mcp/main.go`、`swap_mcp_test.go`、`swap_integration_test.go` 和 Service 测试的构造调用。Swappi 独立用例允许 WallFreeX 客户端为空。
-- [ ] 在 Service 校验网络、平台、资产和金额。涉及 WallFreeX 时先取候选或失败原因，再取一次 `LatestBlock`。两家询价和本地回退共用该哈希。旧 API 区块不改变分配，无法确认主链时丢弃受影响区块的全部结果。
-- [ ] 按[比价规则](design.md#询价结果)保留有效结果。部分成功填入脱敏的 `failures`，全部失败按平台返回错误。单查不访问另一家，询价不查钱包。单路回退也参与排序，风险和网络费不改变顺序。
-- [ ] 新增 `internal/service/swap_impact.go`。按[价格影响](design.md#价格影响)合并各路理论到账量，固定产出另算理论支付量。覆盖池方向颠倒、不同汇率和不同精度。严格超过 15% 才告警，拆单标注超限路径的投入占比和影响，单路径不重复告警。
-- [ ] 复跑测试及 `go test -tags=integration -run '^$' ./...`。核对同名合约按地址区分、白名单外风险保留、两种金额方式下整笔和逐路阈值两侧均正确。
-- [ ] 提交 `feat: 在同一区块比较两家报价并提示拆单风险`。
+- [x] 扩展 `internal/service/swap_quote_test.go`、`swap_wallfreex_test.go`，新增 `swap_impact_test.go`。记录候选请求、读区块及两家合约的调用顺序。覆盖较旧 API 区块、超时回退、重组、同价、相差一个最小单位和单方或双方失败。
+- [x] 运行 `go test -race -count=1 ./internal/service -run 'Test(QuoteSwap|WallFreeX|SwapImpact)'`，确认缺少平台分发及拆单风险判断。
+- [x] 修改 `internal/service/swap_quote.go`。给 `SwapQuoteRequest` 增加 `DEX string`，给 `SwapService` 注入 WallFreeX 客户端。同步修改 `cmd/defi-mcp/main.go`、`swap_mcp_test.go`、`swap_integration_test.go` 和 Service 测试的构造调用。Swappi 独立用例允许 WallFreeX 客户端为空。
+- [x] 在 Service 校验网络、平台、资产和金额。涉及 WallFreeX 时先取候选或失败原因，再取一次 `LatestBlock`。两家询价和本地回退共用该哈希。旧 API 区块不改变分配，无法确认主链时丢弃受影响区块的全部结果。
+- [x] 按[比价规则](design.md#询价结果)保留有效结果。部分成功填入脱敏的 `failures`，全部失败按平台返回错误。单查不访问另一家，询价不查钱包。单路回退也参与排序，风险和网络费不改变顺序。
+- [x] 新增 `internal/service/swap_impact.go`。按[价格影响](design.md#价格影响)合并各路理论到账量，固定产出另算理论支付量。覆盖池方向颠倒、不同汇率和不同精度。严格超过 15% 才告警，拆单标注超限路径的投入占比和影响，单路径不重复告警。
+- [x] 复跑测试及 `go test -tags=integration -run '^$' ./...`。核对同名合约按地址区分、白名单外风险保留、两种金额方式下整笔和逐路阈值两侧均正确。
+- [x] 提交 `feat: 在同一区块比较两家报价并提示拆单风险`。
 
 <details><summary>依赖注入、整数排序与阈值测试</summary>
 

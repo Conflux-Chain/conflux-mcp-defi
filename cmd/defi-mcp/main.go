@@ -45,7 +45,7 @@ func main() {
 		go c.RunRefresh(ctx, id, refreshInterval)
 	}
 	handler := newHandlerWithServices(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
-		service.NewSwapService(c, rpcClient), service.NewTransactionService(rpcClient))
+		service.NewSwapService(c, nil, rpcClient), service.NewTransactionService(rpcClient))
 	if err := serve(ctx, listener, handler); err != nil {
 		log.Fatal(err)
 	}

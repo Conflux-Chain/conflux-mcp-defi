@@ -2,12 +2,16 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	w "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
 	"github.com/ethereum/go-ethereum/common"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -32,6 +36,58 @@ func TestWallFreeXFallback(t *testing.T) {
 		}
 		if err != nil || len(routes) != 1 || routes[0].Hops[0].Fee != tc.fee || len(warnings) != 1 || !strings.Contains(warnings[0].Message, "rate limited") {
 			t.Fatal(tc, routes, warnings, err)
+		}
+	}
+}
+func TestWallFreeXComparison(t *testing.T) {
+	for _, exactIn := range []bool{true, false} {
+		r := newQuoteRPC(t, 71)
+		vr := v3test.New(t, 71, common.HexToHash("0x37"), r)
+		r.pool(vr.In, vr.Out, 1000, 2000)
+		r.amounts = []int64{1000, 998}
+		req := SwapQuoteRequest{ChainID: 71, DEX: "all", TokenIn: "CFX", TokenOut: vr.Out.Hex(), AmountIn: big.NewInt(1000)}
+		if !exactIn {
+			req.AmountIn = nil
+			req.AmountOut = big.NewInt(1000)
+			r.pool(vr.In, vr.Out, 1001, 2000)
+			r.amounts = []int64{1004, 1000}
+		}
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1); fmt.Fprint(w, vr.Candidate(true)) }))
+		defer srv.Close()
+		s := r.service(t)
+		s.wall = w.NewClient(vr, nil, srv.URL)
+		s.source = vr
+		if err := s.wall.Verify(t.Context(), 71); err != nil {
+			t.Fatal(err)
+		}
+		vr.Headers = 0
+		list, err := s.QuoteSwap(t.Context(), req)
+		if err != nil || len(list.Quotes) != 2 || hits.Load() != 1 || vr.Headers != 1 {
+			t.Fatal(list, err, hits.Load(), vr.Headers)
+		}
+		first, second := list.Quotes[0], list.Quotes[1]
+		if first.BlockHash != second.BlockHash || first.BlockHash != vr.Hash.Hex() || first.BlockNumber != "55" || first.Quote.DEX != map[bool]string{true: "swappi", false: "wallfreex"}[exactIn] {
+			t.Fatal(list)
+		}
+		for _, item := range list.Quotes {
+			if item.Quote.DEX == "wallfreex" && (len(item.Routes) != 2 || item.Quote.QuotedAmount != map[bool]string{true: "997", false: "1003"}[exactIn]) {
+				t.Fatal(item)
+			}
+		}
+		req.DEX = "swappi"
+		if _, err := s.QuoteSwap(t.Context(), req); err != nil || hits.Load() != 1 {
+			t.Fatal(hits.Load(), err)
+		}
+		req.DEX = "all"
+		vr.Fault = "batch"
+		partial, err := s.QuoteSwap(t.Context(), req)
+		if err != nil || len(partial.Quotes) != 1 || len(partial.Failures) != 1 || partial.Failures[0].DEX != "wallfreex" || strings.Contains(partial.Failures[0].Reason, "sensitive") {
+			t.Fatal(partial, err)
+		}
+		r.fault = "rpc"
+		if _, err := s.QuoteSwap(t.Context(), req); err == nil || !strings.Contains(err.Error(), "wallfreex") || !strings.Contains(err.Error(), "swappi") {
+			t.Fatal(err)
 		}
 	}
 }

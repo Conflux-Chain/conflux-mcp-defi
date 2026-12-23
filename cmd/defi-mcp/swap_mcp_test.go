@@ -88,7 +88,7 @@ func (r *mcpSwapRPC) connect(t *testing.T) (*mcp.ClientSession, context.Context,
 	}
 	r.calls.Store(0)
 	return servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(r), service.NewApprovalService(r),
-		service.NewSwapService(c, r), service.NewTransactionService(r)))
+		service.NewSwapService(c, nil, r), service.NewTransactionService(r)))
 }
 
 func (r *mcpSwapRPC) Call(_ context.Context, id int, method string, result any, args ...any) error {
@@ -226,7 +226,7 @@ func TestSwapAndStatusRPCDeadlines(t *testing.T) {
 		t.Fatal(err)
 	}
 	session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, nil, nil,
-		service.NewSwapService(client, rpc), service.NewTransactionService(rpc)))
+		service.NewSwapService(client, nil, rpc), service.NewTransactionService(rpc)))
 	defer cleanup()
 	call := func(name string, args any) map[string]any {
 		t.Helper()

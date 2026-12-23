@@ -10,24 +10,29 @@ import (
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	ethrpc "github.com/ethereum/go-ethereum/rpc"
 
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/swappi"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 )
 
 type SwapService struct {
+	wall   *wallfreex.Client
 	client *swappi.Client
 	source infrarpc.Caller
 }
 
-func NewSwapService(client *swappi.Client, source infrarpc.Caller) *SwapService {
-	return &SwapService{client: client, source: source}
+func NewSwapService(client *swappi.Client, wall *wallfreex.Client, source infrarpc.Caller) *SwapService {
+	return &SwapService{wall: wall, client: client, source: source}
 }
 
 type SwapQuoteRequest struct {
 	ChainID             int
 	TokenIn, TokenOut   string
 	AmountIn, AmountOut *big.Int
+	DEX                 string
 }
 
 type SwapQuote struct {
@@ -53,6 +58,7 @@ type SwapRoute struct {
 	AmountOut          string   `json:"amountOut"`
 	PriceImpactPercent string   `json:"priceImpactPercent"`
 }
+
 type SwapOffer struct {
 	Quote              SwapQuote     `json:"quote"`
 	Routes             []SwapRoute   `json:"routes"`
@@ -62,10 +68,12 @@ type SwapOffer struct {
 	BlockHash          string        `json:"blockHash"`
 	Warnings           []SwapWarning `json:"warnings"`
 }
+
 type SwapFailure struct {
 	DEX    string `json:"dex"`
 	Reason string `json:"reason"`
 }
+
 type SwapQuotes struct {
 	ChainID  int           `json:"chainId"`
 	Quotes   []SwapOffer   `json:"quotes"`
@@ -95,46 +103,116 @@ func (s *SwapService) QuoteSwap(ctx context.Context, req SwapQuoteRequest) (Swap
 	if fixed.Sign() <= 0 || fixed.BitLen() > 256 {
 		return SwapQuotes{}, errors.New("swap amount must be a positive uint256 integer")
 	}
-	if s == nil || s.client == nil {
-		return SwapQuotes{}, errors.New("Swappi service unavailable")
+
+	if s == nil || s.source == nil {
+		return SwapQuotes{}, errors.New("swap service unavailable")
+	}
+	dexes := []string{req.DEX}
+	switch req.DEX {
+	case "":
+		dexes[0] = "swappi"
+	case "all":
+		dexes = []string{"swappi", "wallfreex"}
+	case "wallfreex", "swappi":
+	default:
+		return SwapQuotes{}, errors.New("dex must be swappi, wallfreex or all")
+	}
+	trade := wallfreex.Request{ChainID: req.ChainID, In: in, Out: out, Fixed: fixed, ExactIn: exactIn}
+	var parts []wallfreex.Allocation
+	var routingErr error
+	if slices.Contains(dexes, "wallfreex") {
+		parts, routingErr = s.wall.Candidates(ctx, trade)
+	}
+	if err := ctx.Err(); err != nil {
+		return SwapQuotes{}, err
 	}
 	block, err := infrarpc.LatestBlock(ctx, s.source, req.ChainID)
 	if err != nil {
-		return SwapQuotes{}, err
+		return SwapQuotes{}, fmt.Errorf("%s: %w", strings.Join(dexes, ", "), err)
 	}
-	snapshot, err := s.client.SnapshotAt(ctx, req.ChainID, in, out, block)
-	if err != nil {
-		return SwapQuotes{}, err
+	list := SwapQuotes{ChainID: req.ChainID}
+	for _, dex := range dexes {
+		q := SwapQuote{ChainID: req.ChainID, DEX: dex, TokenIn: req.TokenIn, TokenOut: req.TokenOut}
+		if exactIn {
+			q.AmountIn = fixed.String()
+		} else {
+			q.AmountOut = fixed.String()
+		}
+		offer := SwapOffer{Quote: q, QuotedAt: block.Timestamp, BlockNumber: strconv.FormatUint(block.Number, 10), BlockHash: block.Hash.Hex(), Warnings: swapTokenWarnings(q)}
+		var failure error
+		if dex == "swappi" {
+			failure = s.swappiOffer(ctx, block, trade, &offer)
+		} else {
+			routes, warnings, e := quoteWallFreeX(ctx, s.wall, trade, block, parts, routingErr)
+			failure = e
+			if e == nil {
+				offer.Warnings = append(offer.Warnings, warnings...)
+				failure = applyWallRoutes(&offer, routes)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return SwapQuotes{}, err
+		}
+		if failure != nil {
+			list.Failures = append(list.Failures, SwapFailure{DEX: dex, Reason: failure.Error()})
+			continue
+		}
+		list.Quotes = append(list.Quotes, offer)
 	}
-	best, err := bestSwapRoute(snapshot, in, out, fixed, exactIn)
-	if err != nil {
-		return SwapQuotes{}, err
+	if len(list.Quotes) == 0 {
+		var messages []string
+		for _, f := range list.Failures {
+			messages = append(messages, f.DEX+": "+f.Reason)
+		}
+		return SwapQuotes{}, errors.New(strings.Join(messages, ". "))
 	}
-	if err := s.client.VerifyQuote(ctx, req.ChainID, snapshot.BlockHash, best.path, best.amounts, exactIn); err != nil {
-		return SwapQuotes{}, err
+	// A second platform may have failed because the common block was orphaned.
+	// Recheck canonicality before exposing the surviving offer.
+	if len(list.Failures) > 0 {
+		var code hexutil.Bytes
+		if err := s.source.Call(ctx, req.ChainID, "eth_getCode", &code, d.Multicall3.Hex(), ethrpc.BlockNumberOrHashWithHash(block.Hash, true)); err != nil || len(code) == 0 {
+			return SwapQuotes{}, errors.New("swappi, wallfreex: cannot verify canonical quote block")
+		}
 	}
+	sortOffers(list.Quotes, exactIn)
+	return list, nil
+}
 
-	q := SwapQuote{
-		ChainID: req.ChainID, DEX: "swappi", TokenIn: req.TokenIn, TokenOut: req.TokenOut,
-		QuotedAmount: best.quoted(exactIn).String(),
+func sortOffers(offers []SwapOffer, exactIn bool) {
+	slices.SortStableFunc(offers, func(a, b SwapOffer) int {
+		cmp := swapAmount(a.Quote.QuotedAmount).Cmp(swapAmount(b.Quote.QuotedAmount))
+		if exactIn {
+			return -cmp
+		}
+		return cmp
+	})
+}
+
+func (s *SwapService) swappiOffer(ctx context.Context, block infrarpc.Block, trade wallfreex.Request, offer *SwapOffer) error {
+	if s.client == nil {
+		return errors.New("Swappi service unavailable")
 	}
-	if exactIn {
-		q.AmountIn = fixed.String()
-	} else {
-		q.AmountOut = fixed.String()
+	snapshot, err := s.client.SnapshotAt(ctx, trade.ChainID, trade.In, trade.Out, block)
+	if err != nil {
+		return err
 	}
-	route := SwapRoute{AmountIn: best.amounts[0].String(), AmountOut: best.amounts[len(best.amounts)-1].String()}
+	best, err := bestSwapRoute(snapshot, trade.In, trade.Out, trade.Fixed, trade.ExactIn)
+	if err != nil {
+		return err
+	}
+	if err := s.client.VerifyQuote(ctx, trade.ChainID, block.Hash, best.path, best.amounts, trade.ExactIn); err != nil {
+		return err
+	}
+	offer.Quote.QuotedAmount = best.quoted(trade.ExactIn).String()
+	in, out := best.amounts[0], best.amounts[len(best.amounts)-1]
+	impact := newImpact(in, out, new(big.Rat).SetFrac(best.y, best.x))
+	impact.apply(offer)
+	route := SwapRoute{AmountIn: in.String(), AmountOut: out.String(), PriceImpactPercent: offer.PriceImpactPercent}
 	for _, a := range best.path {
 		route.Path = append(route.Path, a.Hex())
 	}
-	warnings := swapTokenWarnings(q)
-	percent, high := best.priceImpact(q)
-	if high != nil {
-		warnings = append(warnings, *high)
-	}
-	route.PriceImpactPercent = percent
-	offer := SwapOffer{Quote: q, Routes: []SwapRoute{route}, PriceImpactPercent: percent, QuotedAt: snapshot.Timestamp, Warnings: warnings, BlockNumber: strconv.FormatUint(snapshot.BlockNumber, 10), BlockHash: snapshot.BlockHash.Hex()}
-	return SwapQuotes{ChainID: req.ChainID, Quotes: []SwapOffer{offer}}, nil
+	offer.Routes = []SwapRoute{route}
+	return nil
 }
 
 func swapToken(token string, wcfx common.Address) common.Address {
@@ -254,46 +332,4 @@ func swapTokenWarnings(q SwapQuote) []SwapWarning {
 		})
 	}
 	return warnings
-}
-
-func (r swapRoute) priceImpact(q SwapQuote) (string, *SwapWarning) {
-	in, out := r.amounts[0], r.amounts[len(r.amounts)-1]
-	iy := new(big.Int).Mul(in, r.y)
-	ox := new(big.Int).Mul(out, r.x)
-	loss := new(big.Int).Sub(iy, ox)
-	percent := new(big.Int).Mul(loss, big.NewInt(100))
-	high := percent.Cmp(new(big.Int).Mul(iy, big.NewInt(15))) > 0
-	// Round only for display, after the exact whole-path threshold comparison.
-	scaled := percent.Mul(percent, big.NewInt(10000))
-	scaled.Add(scaled, new(big.Int).Rsh(iy, 1))
-	value := scaled.Quo(scaled, iy).Uint64()
-	display := fmt.Sprintf("%d.%04d", value/10000, value%10000)
-	if !high {
-		return display, nil
-	}
-
-	var comparison string
-	if q.AmountIn != "" {
-		comparison = fmt.Sprintf("For %s, expect to receive %s versus %s at the pre-swap pool rate. The shortfall is %s.",
-			q.TokenOut, out, theoreticalUnits(iy, r.x), theoreticalUnits(loss, r.x))
-	} else {
-		comparison = fmt.Sprintf("For %s, expect to pay %s versus %s at the pre-swap pool rate. The extra payment is %s.",
-			q.TokenIn, in, theoreticalUnits(ox, r.y), theoreticalUnits(loss, r.y))
-	}
-	return display, &SwapWarning{
-		Type:    "high_price_impact",
-		Message: fmt.Sprintf("The route's exchange rate drops by about %s%% (over 15%%). %s All amounts are in minimum units. The quote includes this difference. A slippage limit only protects against further adverse changes. Try a smaller amount and request a new quote.", display, comparison),
-	}
-}
-
-// A theoretical amount need not be a whole unit. Never round a real loss to zero.
-func theoreticalUnits(numerator, denominator *big.Int) string {
-	whole, rem := new(big.Int).QuoRem(numerator, denominator, new(big.Int))
-	if rem.Sign() == 0 {
-		return whole.String()
-	}
-	if whole.Sign() == 0 {
-		return "less than 1"
-	}
-	return fmt.Sprintf("between %s and %s", whole, new(big.Int).Add(whole, big.NewInt(1)))
 }

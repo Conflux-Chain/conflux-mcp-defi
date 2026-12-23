@@ -76,7 +76,7 @@ func (r *quoteRPC) service(t *testing.T) *SwapService {
 		t.Fatal(err)
 	}
 	r.calls = nil
-	return NewSwapService(c, r)
+	return NewSwapService(c, nil, r)
 }
 
 func (r *quoteRPC) Call(_ context.Context, id int, method string, result any, args ...any) error {
@@ -375,8 +375,8 @@ func TestQuoteSwapImpactBelowOneUnit(t *testing.T) {
 	r.amounts = []int64{1, 1}
 	s := r.service(t)
 	for _, req := range []SwapQuoteRequest{
-		{71, "CFX", b.Hex(), big.NewInt(1), nil},
-		{71, "CFX", b.Hex(), nil, big.NewInt(1)},
+		{71, "CFX", b.Hex(), big.NewInt(1), nil, ""},
+		{71, "CFX", b.Hex(), nil, big.NewInt(1), ""},
 	} {
 		list, err := s.QuoteSwap(t.Context(), req)
 		if err != nil || len(list.Quotes) != 1 || len(list.Quotes[0].Routes) != 1 {
@@ -440,11 +440,11 @@ func TestQuoteSwapInvalidBeforeRPC(t *testing.T) {
 	token := r.d.Candidates[1].Hex()
 	one := big.NewInt(1)
 	for _, req := range []SwapQuoteRequest{
-		{0, "CFX", token, one, nil}, {1, "CFX", token, one, nil}, {71, "CFX", token, nil, nil}, {71, "CFX", token, one, one},
-		{71, "CFX", token, new(big.Int), nil}, {71, "CFX", token, nil, big.NewInt(-1)},
-		{71, "CFX", token, nil, new(big.Int).Lsh(one, 256)}, {71, "CFX", token, new(big.Int).Lsh(one, 256), nil},
-		{71, token, strings.ToLower(token), one, nil}, {71, "CFX", r.d.WCFX.Hex(), one, nil},
-		{71, "CFX", "USDT", one, nil}, {71, common.Address{}.Hex(), token, one, nil}, {71, token[2:], "CFX", one, nil},
+		{0, "CFX", token, one, nil, ""}, {1, "CFX", token, one, nil, ""}, {71, "CFX", token, nil, nil, ""}, {71, "CFX", token, one, one, ""},
+		{71, "CFX", token, new(big.Int), nil, ""}, {71, "CFX", token, nil, big.NewInt(-1), ""},
+		{71, "CFX", token, nil, new(big.Int).Lsh(one, 256), ""}, {71, "CFX", token, new(big.Int).Lsh(one, 256), nil, ""},
+		{71, token, strings.ToLower(token), one, nil, ""}, {71, "CFX", r.d.WCFX.Hex(), one, nil, ""},
+		{71, "CFX", "USDT", one, nil, ""}, {71, common.Address{}.Hex(), token, one, nil, ""}, {71, token[2:], "CFX", one, nil, ""},
 	} {
 		if _, err := s.QuoteSwap(t.Context(), req); err == nil || len(r.calls) > 0 {
 			t.Fatalf("req=%+v err=%v calls=%v", req, err, r.calls)
