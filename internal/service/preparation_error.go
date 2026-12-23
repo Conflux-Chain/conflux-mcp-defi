@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 // Only promote local messages and validated values to preparationError.
@@ -35,6 +37,18 @@ func validatePreparationAmount(amount *big.Int) error {
 		return preparationError("Pass amount as a non-negative integer within the uint256 range.")
 	}
 	return nil
+}
+
+func erc20PreparationError(err error) error {
+	var revert *infrarpc.RevertError
+	if errors.As(err, &revert) {
+		return preparationError("The token contract rejected the operation. Check the transaction details.")
+	}
+	var simulation preparationError
+	if errors.As(err, &simulation) {
+		return simulation
+	}
+	return feeError(err)
 }
 
 func feeError(err error) error {

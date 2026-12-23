@@ -16,6 +16,9 @@ type fakeTransferRPC struct {
 	balance             string
 	balances, gasValues []string
 	token               string
+	transferErr         error
+	transferChain       int
+	ethCalls            [][]any
 	code                string
 	gas                 string
 	gasPrice            string
@@ -26,7 +29,7 @@ type fakeTransferRPC struct {
 	methodErrors        map[string]error
 }
 
-func (f *fakeTransferRPC) Call(_ context.Context, _ int, method string, result any, args ...any) error {
+func (f *fakeTransferRPC) Call(_ context.Context, chainID int, method string, result any, args ...any) error {
 	f.calls = append(f.calls, method)
 	if f.args == nil {
 		f.args = make(map[string][]any)
@@ -58,7 +61,20 @@ func (f *fakeTransferRPC) Call(_ context.Context, _ int, method string, result a
 	case "eth_getCode":
 		value = f.code
 	case "eth_call":
-		value = f.token
+		f.ethCalls = append(f.ethCalls, args)
+		tx := args[0].(evmTransaction)
+		switch {
+		case strings.HasPrefix(tx.Data, "0x70a08231"):
+			value = f.token
+		case strings.HasPrefix(tx.Data, "0xa9059cbb"):
+			f.transferChain = chainID
+			if f.transferErr != nil {
+				return f.transferErr
+			}
+			value = common.BigToHash(big.NewInt(1)).Hex()
+		default:
+			return errors.New("unexpected eth_call")
+		}
 	case "eth_estimateGas":
 		value = f.gas
 		if len(f.gasValues) > 0 {
@@ -201,6 +217,24 @@ func TestPrepareERC20TransferBuildsStandardTransferRequest(t *testing.T) {
 	transaction := preparation.WalletRequest.Params[0]
 	if transaction.From != from.Hex() || transaction.To != token.Hex() || transaction.Value != "" || !strings.HasPrefix(transaction.Data, "0xa9059cbb") {
 		t.Fatalf("unexpected ERC-20 transaction: %+v", transaction)
+	}
+	if strings.Join(source.calls, ",") != "eth_getCode,eth_call,eth_call,eth_estimateGas,eth_gasPrice,eth_getBalance" {
+		t.Fatal(source.calls)
+	}
+	expected := evmTransaction{From: from.Hex(), To: token.Hex(), Data: "0xa9059cbb" + strings.Repeat("0", 24) + to.Hex()[2:] + strings.Repeat("0", 61) + "3e8"}
+	if source.transferChain != 1030 || source.ethCalls[1][1] != "latest" || source.ethCalls[1][0] != expected ||
+		source.args["eth_estimateGas"][0] != expected || transaction.Data != expected.Data {
+		t.Fatal("simulation, estimate and wallet must use the same transfer", source.ethCalls, transaction)
+	}
+}
+
+func TestTransferSimulationTimeout(t *testing.T) {
+	s := &fakeTransferRPC{code: "0x6000", token: common.BigToHash(big.NewInt(1)).Hex(), transferErr: context.DeadlineExceeded}
+	_, from, token, to := approvalFixture()
+	out, err := NewTransferService(s).PrepareERC20Transfer(t.Context(), 71, from, to, token, big.NewInt(1))
+	if err == nil || !strings.Contains(PublicPreparationError(err).Error(), "simulation") || len(out.WalletRequest.Params) != 0 ||
+		s.transferChain != 71 || len(s.calls) != 3 {
+		t.Fatal(err, s.calls)
 	}
 }
 

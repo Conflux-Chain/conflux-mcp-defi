@@ -204,9 +204,9 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 		return TransferPreparation{}, errors.New("cannot encode ERC-20 transfer")
 	}
 	transaction := evmTransaction{From: from.Hex(), To: token.Hex(), Data: data}
-	gas, gasPrice, reservedFee, err := estimateFee(ctx, s.source, chainID, transaction)
+	gas, gasPrice, reservedFee, err := simulateAndEstimateERC20(ctx, s.source, chainID, transaction)
 	if err != nil {
-		return TransferPreparation{}, feeError(err)
+		return TransferPreparation{}, erc20PreparationError(err)
 	}
 	nativeBalance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
@@ -238,9 +238,9 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 		WalletRequest: WalletRequest{
 			Method: "eth_sendTransaction",
 			Params: []WalletTransaction{{
-				From: from.Hex(),
-				To:   token.Hex(),
-				Data: data,
+				From: transaction.From,
+				To:   transaction.To,
+				Data: transaction.Data,
 			}},
 		},
 		QueriedAt: s.now().UTC().Format(time.RFC3339Nano),

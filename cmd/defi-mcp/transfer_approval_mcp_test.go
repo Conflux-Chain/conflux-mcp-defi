@@ -121,7 +121,7 @@ func TestTransferApprovalInputHintsBeforeRPC(t *testing.T) {
 func TestTransferApprovalFailureHints(t *testing.T) {
 	const cfx, token, allowance, approval = "prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"
 	word := func(n int) string { return fmt.Sprintf("0x%064x", n) }
-	defaults := map[string]any{"eth_getCode": "0x6000", "0x70a08231": word(101), "0xdd62ed3e": word(42), "0x095ea7b3": word(1), "eth_getBalance": "0x5", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"}
+	defaults := map[string]any{"eth_getCode": "0x6000", "0x70a08231": word(101), "0xdd62ed3e": word(42), "0x095ea7b3": word(1), "0xa9059cbb": word(1), "eth_getBalance": "0x5", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"}
 	fault := func(code int, data string) map[string]any {
 		return map[string]any{"code": code, "message": "sensitive execution reverted", "data": data}
 	}
@@ -140,7 +140,14 @@ func TestTransferApprovalFailureHints(t *testing.T) {
 		{"all exact", cfx, "all", "eth_getBalance", "0x8", "no CFX", 3},
 		{"token short", token, "100", "0x70a08231", word(80), "20 minimum units", 2},
 		{"token fee unknown", token, "100", "0x70a08231", word(80), "CFX network fee has not been estimated", 2},
-		{"token fee", token, "100", "eth_getBalance", "0x5", "3 Drip", 5},
+		{"token fee", token, "100", "eth_getBalance", "0x5", "3 Drip", 6},
+		{"transfer false", token, "100", "0xa9059cbb", word(0), "returned false", 3},
+		{"transfer empty", token, "100", "0xa9059cbb", "0x", "Cannot verify", 3},
+		{"transfer malformed", token, "100", "0xa9059cbb", word(2), "Cannot verify", 3},
+		{"transfer revert", token, "100", "0xa9059cbb", fault(3, "0x"), "rejected", 3},
+		{"transfer estimate revert", token, "100", "eth_estimateGas", fault(3, "0x"), "rejected", 4},
+		{"transfer node error", token, "100", "0xa9059cbb", fault(-32000, explicit), "simulation", 3},
+		{"balance reverted", token, "100", "0x70a08231", fault(3, "0x"), "read ERC-20 balance", 2},
 		{"set fee", approval, "100", "0xdd62ed3e", word(0), "3 Drip", 5},
 		{"change fee", approval, "100", "0xdd62ed3e", word(1), "3 Drip", 5},
 		{"revoke fee", approval, "0", "0xdd62ed3e", word(1), "3 Drip", 5},
@@ -176,7 +183,7 @@ func TestTransferApprovalFailureHints(t *testing.T) {
 }
 
 func TestTransferApprovalSuccessfulResults(t *testing.T) {
-	session, _ := preparationClient(t, map[string]any{"eth_getCode": "0x6000", "0x70a08231": fmt.Sprintf("0x%064x", 101), "0xdd62ed3e": fmt.Sprintf("0x%064x", 42), "eth_getBalance": "0x6c", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"})
+	session, _ := preparationClient(t, map[string]any{"eth_getCode": "0x6000", "0x70a08231": fmt.Sprintf("0x%064x", 101), "0xa9059cbb": fmt.Sprintf("0x%064x", 1), "0xdd62ed3e": fmt.Sprintf("0x%064x", 42), "eth_getBalance": "0x6c", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"})
 	for _, name := range []string{"prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"} {
 		args := transferArguments(name)
 		got := callMCPTool(t, t.Context(), session, name, args)

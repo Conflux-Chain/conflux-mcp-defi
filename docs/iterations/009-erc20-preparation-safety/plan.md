@@ -68,10 +68,10 @@ func TestSimulateERC20EmptyResult(t *testing.T) {
 
 ### 2. 转账通过模拟后再估费
 
-- [ ] 修改 `internal/service/transfer_test.go` 和 `cmd/defi-mcp/transfer_approval_mcp_test.go`。按选择器区分余额与转账，记录两次 `eth_call` 的参数。即便模拟节点能估费，目标返回 `false`、空值、畸形数据、回退或超时也应在第 3 次调用后停止。
-- [ ] 更新 `cmd/defi-mcp/approval_mcp_test.go` 中共用的 `mcpApprovalRPC`，按请求数据返回余额、额度或标准布尔值。运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run 'Transfer|Allowance'`，复现转账跳过模拟。
-- [ ] 在 `internal/service/transfer.go` 的 `PrepareERC20Transfer` 中将已编码交易传给 `simulateERC20`。模拟或估费确认回退时提示合约拒绝，保留其他费用错误。核对[调用顺序](design.md#先模拟再估费)、原生 CFX 费用差额和钱包参数。
-- [ ] 复跑，核对代币余额不足只调用 2 次，成功调用 6 次。CFX 指定金额和全部转出不变。提交 `feat: 在 ERC-20 转账估费前模拟目标交易`。
+- [x] 修改 `internal/service/transfer_test.go` 和 `cmd/defi-mcp/transfer_approval_mcp_test.go`。按选择器区分余额与转账，记录两次 `eth_call` 的参数。即便模拟节点能估费，目标返回 `false`、空值、畸形数据、回退或超时也应在第 3 次调用后停止。
+- [x] 更新 `cmd/defi-mcp/approval_mcp_test.go` 中共用的 `mcpApprovalRPC`，按请求数据返回余额、额度或标准布尔值。运行 `go test -count=1 ./internal/service ./cmd/defi-mcp -run 'Transfer|Allowance'`，复现转账跳过模拟。
+- [x] 在 `internal/service/transfer.go` 的 `PrepareERC20Transfer` 中将已编码交易传给 `simulateERC20`。模拟或估费确认回退时提示合约拒绝，保留其他费用错误。核对[调用顺序](design.md#先模拟再估费)、原生 CFX 费用差额和钱包参数。
+- [x] 复跑，核对代币余额不足只调用 2 次，成功调用 6 次。CFX 指定金额和全部转出不变。提交 `feat: 在 ERC-20 转账估费前模拟目标交易`。
 
 <details><summary>模拟节点返回失败的 MCP 测试</summary>
 

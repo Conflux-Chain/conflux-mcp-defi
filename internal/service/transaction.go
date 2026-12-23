@@ -94,6 +94,14 @@ func checkTokenContract(ctx context.Context, source infrarpc.Caller, chainID int
 	return nil
 }
 
+// Gas estimation does not check the boolean returned by transfer or approve.
+func simulateAndEstimateERC20(ctx context.Context, source infrarpc.Caller, chainID int, tx evmTransaction) (gas, gasPrice, reservedFee *big.Int, err error) {
+	if err := simulateERC20(ctx, source, chainID, tx); err != nil {
+		return nil, nil, nil, err
+	}
+	return estimateFee(ctx, source, chainID, tx)
+}
+
 // simulateERC20 requires a canonical ABI true from transfer or approve.
 // Preserve reverts for approval diagnostics without exposing the node's text.
 func simulateERC20(ctx context.Context, source infrarpc.Caller, chainID int, tx evmTransaction) error {
