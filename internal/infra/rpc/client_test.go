@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ethereum/go-ethereum/common/hexutil"
 )
 
 type testRPCRequest struct {
@@ -88,6 +90,40 @@ func TestClientReturnsRPCError(t *testing.T) {
 	var result string
 	if err := client.Call(context.Background(), 1030, "eth_call", &result); err == nil || !strings.Contains(err.Error(), "RPC call failed") {
 		t.Fatalf("got %v, want sanitized RPC error", err)
+	}
+}
+
+func TestClientEstimateRevertEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		code   int
+		data   any
+		revert bool
+	}{
+		{"empty revert", 3, "0x", true},
+		{"custom error", 3, "0xdeadbeef", true},
+		{"missing", 3, nil, false},
+		{"malformed", 3, "0xzz", false},
+		{"other code", -32000, "0xdeadbeef", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newTestRPCServer(t, nil, map[string]any{"code": tc.code, "message": "sensitive execution reverted", "data": tc.data}, nil)
+			defer server.Close()
+			client, err := NewClient(server.URL, server.URL, server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			var gas string
+			err = client.Call(t.Context(), 1030, "eth_estimateGas", &gas)
+			var revert *RevertError
+			if err == nil || strings.Contains(err.Error(), "sensitive") || strings.Contains(err.Error(), "deadbeef") || errors.As(err, &revert) != tc.revert {
+				t.Fatalf("expected sanitized error with revert=%v, got %v", tc.revert, err)
+			}
+			if tc.revert && hexutil.Encode(revert.Data) != tc.data {
+				t.Fatal("lost revert data")
+			}
+		})
 	}
 }
 

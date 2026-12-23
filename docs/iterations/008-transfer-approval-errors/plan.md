@@ -29,10 +29,10 @@
 
 ### 1. 区分合约回退和估费故障
 
-- [ ] 扩展 `internal/infra/rpc/client_test.go` 和 `internal/service/transaction_test.go`。用 `newTestRPCServer` 对照错误码 3 搭配 `0x`、合法数据、缺失数据和非法十六进制。另测相同消息的其他错误码、取消、超时、异常 Gas 和 Gas 价格。
-- [ ] 运行 `go test -count=1 ./internal/infra/rpc ./internal/service -run 'Client|EstimateFee'`，复现回退证据被丢弃。
-- [ ] 修改 `internal/infra/rpc/client.go` 和 `internal/service/transaction.go`。按[设计](design.md#错误如何传给-agent)保留回退数据，错误链不包含原始 RPC 错误。保留 `estimateFee` 签名和估费失败标识。
-- [ ] 复跑并执行 `go test -count=1 ./internal/service -run 'Swap|PoS'`。提交 `fix: 区分估费时的合约回退与节点故障`。
+- [x] 扩展 `internal/infra/rpc/client_test.go` 和 `internal/service/transaction_test.go`。用 `newTestRPCServer` 对照错误码 3 搭配 `0x`、合法数据、缺失数据和非法十六进制。另测相同消息的其他错误码、取消、超时、异常 Gas 和 Gas 价格。
+- [x] 运行 `go test -count=1 ./internal/infra/rpc ./internal/service -run 'Client|EstimateFee'`，复现回退证据被丢弃。
+- [x] 修改 `internal/infra/rpc/client.go` 和 `internal/service/transaction.go`。按[设计](design.md#错误如何传给-agent)保留回退数据，错误链不包含原始 RPC 错误。保留 `estimateFee` 签名和估费失败标识。
+- [x] 复跑并执行 `go test -count=1 ./internal/service -run 'Swap|PoS'`。提交 `fix: 区分估费时的合约回退与节点故障`。
 
 <details><summary>错误类型和关键断言</summary>
 

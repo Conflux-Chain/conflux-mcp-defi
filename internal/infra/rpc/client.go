@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ethereum/go-ethereum/ethclient"
 	ethrpc "github.com/ethereum/go-ethereum/rpc"
 )
 
@@ -18,6 +19,11 @@ const (
 type Caller interface {
 	Call(ctx context.Context, chainID int, method string, result any, args ...any) error
 }
+
+// RevertError keeps the contract's return data separate from public error text.
+type RevertError struct{ Data []byte }
+
+func (*RevertError) Error() string { return "contract reverted" }
 
 type Client struct {
 	mainnet *ethrpc.Client
@@ -51,6 +57,11 @@ func (c *Client) Call(ctx context.Context, chainID int, method string, result an
 	if err := client.CallContext(ctx, result, method, args...); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
+		}
+		if method == "eth_estimateGas" {
+			if data, ok := ethclient.RevertErrorData(err); ok {
+				return &RevertError{Data: data}
+			}
 		}
 		return errors.New("RPC call failed")
 	}

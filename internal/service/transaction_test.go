@@ -1,11 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 func TestEstimateFeeUsesIntegerSafetyMargin(t *testing.T) {
@@ -19,6 +23,34 @@ func TestEstimateFeeUsesIntegerSafetyMargin(t *testing.T) {
 	}
 	if gas.String() != "21000" || gasPrice.String() != "2" || reservedFee.String() != "50400" {
 		t.Fatalf("got gas=%s gasPrice=%s reservedFee=%s", gas, gasPrice, reservedFee)
+	}
+}
+
+func TestEstimateFeeRejectsInvalidGasAndPrice(t *testing.T) {
+	for _, raw := range []string{"0x", "0x0", "0x01", "0x+1", "0x1" + strings.Repeat("0", 64)} {
+		for _, price := range []bool{false, true} {
+			s := &fakeTransferRPC{gas: "0x5208", gasPrice: "0x2"}
+			if price {
+				s.gasPrice = raw
+			} else {
+				s.gas = raw
+			}
+			_, _, fee, err := estimateFee(t.Context(), s, 1030, evmTransaction{})
+			if err == nil || fee != nil || price != strings.Contains(err.Error(), "gas price") {
+				t.Errorf("price=%v raw=%s fee=%v error=%v", price, raw, fee, err)
+			}
+		}
+	}
+}
+
+func TestEstimateFeePreservesRevert(t *testing.T) {
+	source := &fakeTransferRPC{methodErrors: map[string]error{
+		"eth_estimateGas": &infrarpc.RevertError{Data: []byte{1, 2, 3, 4}},
+	}}
+	_, _, _, err := estimateFee(t.Context(), source, 1030, evmTransaction{})
+	var r *infrarpc.RevertError
+	if !errors.Is(err, errCannotEstimateGas) || !errors.As(err, &r) || !bytes.Equal(r.Data, []byte{1, 2, 3, 4}) {
+		t.Fatal(err)
 	}
 }
 
