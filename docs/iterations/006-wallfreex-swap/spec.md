@@ -1,6 +1,6 @@
 # 006 · WallFreeX 接入及跨 DEX 比价
 
-已确认 · [产品需求](../../PRD.md#dex-兑换dexswap) · [安全红线](../../../AGENTS.md#安全红线) · [Design](design.md)
+已确认 · [产品需求](../../PRD.md#dex-兑换dexswap) · [安全红线](../../../AGENTS.md#安全红线) · [Design](design.md) · [Plan](plan.md)
 
 用户可在 Conflux eSpace 主网或测试网指定 Swappi 或 WallFreeX 询价，也可比较两家的报价，再选择一家准备兑换。
 
