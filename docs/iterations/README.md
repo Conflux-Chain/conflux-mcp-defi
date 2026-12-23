@@ -10,4 +10,4 @@
 | 006 | WallFreeX 接入及跨 DEX 比价 · [Spec](006-wallfreex-swap/spec.md) · [Design](006-wallfreex-swap/design.md) · [Plan](006-wallfreex-swap/plan.md) |
 | 007 | PoS Pool 查询、质押操作及资产总览补全 · [Spec](007-pos-pool/spec.md) · [Design](007-pos-pool/design.md) · [Plan](007-pos-pool/plan.md) |
 | 008 | 转账与授权失败提示 · [Spec](008-transfer-approval-errors/spec.md) · [Design](008-transfer-approval-errors/design.md) · [Plan](008-transfer-approval-errors/plan.md) |
-| 009 | ERC-20 交易准备安全检查 · [Spec](009-erc20-preparation-safety/spec.md) · [Design](009-erc20-preparation-safety/design.md) |
+| 009 | ERC-20 交易准备安全检查 · [Spec](009-erc20-preparation-safety/spec.md) · [Design](009-erc20-preparation-safety/design.md) · [Plan](009-erc20-preparation-safety/plan.md) |

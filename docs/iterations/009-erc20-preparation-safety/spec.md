@@ -1,6 +1,6 @@
 # 009 · ERC-20 交易准备安全检查
 
-已确认 · [Design](design.md) · [PRD](../../PRD.md#2-产品价值与衡量指标) · [转账](../003-transfers/spec.md#验收标准) · [授权](../004-erc20-approvals/spec.md#授权交易准备) · [失败提示](../008-transfer-approval-errors/spec.md#授权调整)
+已确认 · [Design](design.md) · [Plan](plan.md) · [PRD](../../PRD.md#2-产品价值与衡量指标) · [转账](../003-transfers/spec.md#验收标准) · [授权](../004-erc20-approvals/spec.md#授权交易准备) · [失败提示](../008-transfer-approval-errors/spec.md#授权调整)
 
 用户在 eSpace 主网或测试网准备 ERC-20 转账、设置、调整或撤销授权时，能在交给钱包前识别代币风险和模拟失败。
 
