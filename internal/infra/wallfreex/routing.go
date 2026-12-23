@@ -166,12 +166,16 @@ func validParts(req Request, parts []Allocation) bool {
 			return false
 		}
 		sum.Add(sum, part.Fixed)
+		// A WCFX cycle could spend the native balance reserved for later legs.
+		// Distinct legs can share tokens, never pools.
+		visited := map[common.Address]bool{req.In: true}
 		prev := req.In
 		for _, h := range part.Hops {
-			if h.In != prev || h.In == h.Out || h.Out == (common.Address{}) || h.Pool == (common.Address{}) || seen[h.Pool] || !validFee(h.Fee) {
+			if h.In != prev || visited[h.Out] || h.Out == (common.Address{}) || h.Pool == (common.Address{}) || seen[h.Pool] || !validFee(h.Fee) {
 				return false
 			}
 			seen[h.Pool] = true
+			visited[h.Out] = true
 			prev = h.Out
 		}
 		if prev != req.Out {

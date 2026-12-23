@@ -147,3 +147,23 @@ func TestWallFreeXUnlistedIntermediate(t *testing.T) {
 		t.Fatal(warnings)
 	}
 }
+func TestWallFreeXFallbackOnCyclicSplit(t *testing.T) {
+	r := v3test.New(t, 71, common.HexToHash("0x05"), nil)
+	c := w.NewClient(r, nil, "")
+	if err := c.Verify(t.Context(), 71); err != nil {
+		t.Fatal(err)
+	}
+	req := w.Request{ChainID: 71, In: r.In, Out: r.Out, ExactIn: true, Fixed: big.NewInt(1000)}
+	mid := r.D.Candidates[1]
+	hop := func(a, b common.Address, addr string, fee uint32) w.Hop {
+		return w.Hop{In: a, Out: b, Pool: common.HexToAddress(addr), Fee: fee}
+	}
+	parts := []w.Allocation{
+		{Fixed: big.NewInt(650), Hops: []w.Hop{hop(r.In, mid, "0x19", 500), hop(mid, r.In, "0x20", 3000), hop(r.In, r.Out, "0x11", 500)}},
+		{Fixed: big.NewInt(350), Hops: []w.Hop{hop(r.In, r.Out, "0x12", 3000)}},
+	}
+	routes, warnings, err := quoteWallFreeX(t.Context(), c, req, infrarpc.Block{Hash: r.Hash}, parts, nil)
+	if err != nil || len(routes) != 1 || len(routes[0].Hops) != 1 || routes[0].AmountIn.Int64() != 1000 || len(warnings) != 1 || warnings[0].Type != "route_fallback" {
+		t.Fatal(routes, warnings, err)
+	}
+}

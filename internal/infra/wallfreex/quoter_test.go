@@ -30,3 +30,24 @@ func TestWallFreeXLongAPIRoute(t *testing.T) {
 		t.Fatal("disconnected route")
 	}
 }
+func TestWallFreeXRejectsCyclicSplit(t *testing.T) {
+	// The Router can pay a second WCFX hop from CFX reserved for another leg.
+	// Distinct pools alone do not rule out this cycle.
+	req := testRequest()
+	mid := common.HexToAddress("0xff")
+	parts := []Allocation{
+		{Fixed: big.NewInt(65), Hops: []Hop{
+			{req.In, mid, common.HexToAddress("0x11"), 500},
+			{mid, req.In, common.HexToAddress("0x12"), 3000},
+			{req.In, req.Out, common.HexToAddress("0x13"), 500},
+		}},
+		{Fixed: big.NewInt(35), Hops: []Hop{{req.In, req.Out, common.HexToAddress("0x14"), 3000}}},
+	}
+	if validParts(req, parts) {
+		t.Fatal("accepted cyclic split with distinct pools")
+	}
+	parts[0].Hops = parts[0].Hops[2:]
+	if !validParts(req, parts) {
+		t.Fatal("distinct paths may share endpoints")
+	}
+}

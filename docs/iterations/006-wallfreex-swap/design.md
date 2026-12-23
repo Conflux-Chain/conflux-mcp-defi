@@ -49,7 +49,7 @@ Service 将 `quote.quotedAmount` 按最小单位整数排序，固定投入降�
 
 - **MCP**　复用两种金额方式的参数校验。询价结果、准备兑换的输入及更新后的报价中，`quote` 共用同一份 Schema。
 - **Service**　按网络和平台分发请求，统一处理比价、风险、复核、授权、余额及费用。Swappi 和 WallFreeX 分别计算报价并构造各自的合约调用。共用的区块读取和 Multicall3 编解码归入基础设施层。
-- **上游服务**　[Routing API 地址](https://github.com/v3-Swampy/v3-interface/blob/2797df0b6d1704bac0a3b2afa4f22d23438c07b9/src/service/swap/bestTrade.ts#L114-L129)由服务端配置。可选 `DEFI_MCP_WALLFREEX_QUOTE_URL` 默认为 `https://cdnqxybj18.execute-api.ap-southeast-1.amazonaws.com/prod/quote`，遵循 [Go 配置管理](../../standards/go-configuration.md)。只发送网络、资产、固定金额及方向，不发送钱包地址。限制响应体和请求耗时，为链上核验和本地回退保留时间。
+- **上游服务**　[Routing API 地址](https://github.com/v3-Swampy/v3-interface/blob/2797df0b6d1704bac0a3b2afa4f22d23438c07b9/src/service/swap/bestTrade.ts#L114-L129)由服务端配置。可选 `DEFI_MCP_WALLFREEX_QUOTE_URL` 默认为 `https://cdnqxybj18.execute-api.ap-southeast-1.amazonaws.com/prod/quote`，遵循 [Go 配置管理](../../standards/go-configuration.md)。只发送网络、资产、固定金额及方向，不发送钱包地址。响应体上限 1 MiB，请求时限 6 秒，为链上核验和本地回退保留时间。
 
 ## WallFreeX 合约
 
@@ -66,14 +66,14 @@ Service 将 `quote.quotedAmount` 按最小单位整数排序，固定投入降�
 ## WallFreeX 报价来源
 
 1. 优先请求 [WallFreeX Routing API](https://github.com/v3-Swampy/routing-api/blob/5e252f5aeb30abcedac9753b2fd3fcfdbe51db18/lib/handlers/quote/quote.ts#L348-L485)，获取单路径或拆单的候选方案。固定投入按各路投入量核对分配，固定产出按各路产出量核对分配。
-2. 核对结构化路径的网络、首尾资产、中间连接、费率、各路正整数分配量及总和。通过 Factory 的 `getPool` 核实池地址。路径重复使用同一池时，前一路成交会改变后一路的报价，无法独立复核，转入单路径回退。调用数据只由服务端构造。
+2. 核对结构化路径的网络、首尾资产、中间连接、费率、各路正整数分配量及总和。通过 Factory 的 `getPool` 核实池地址。同一条路径不得重复经过同一代币，避免中途再次支付 WCFX 时动用其他路径的 CFX。不同路径可以共享代币，但不得共享池，否则前一路成交会改变后一路的报价。任一条件不满足时转入单路径回退。调用数据只由服务端构造。
 3. 触发 [Spec 中的回退条件](spec.md#wallfreex-拆单与回退)时，由 MCP 独立在链上询价，按全额选择单条路径。回退不再依赖 Routing API。
 
 **核验依据**　测试网区块 `271713981` 的固定产出样例中，API 返回的结构化池地址与 Factory 一致，展示文本 `routeString` 中的地址却不同。两条路径分别兑换 0.65 和 0.35 个水龙头 USDT，逐路复核的 WCFX 支付量与 API 一致。展示文本不能作为池地址来源。
 
 ### 同一区块比价
 
-比价时先获取 WallFreeX 候选方案。API 返回或超时后，由 Service 读取一次最新区块头。两家 DEX 的链上询价及本次本地回退共用该区块哈希，沿用 [005 的主链校验](../005-swappi-swap/design.md#只读聚合与-rpc-成本)。单查 Swappi 时直接读取最新区块头。
+比价时先获取 WallFreeX 候选方案。API 返回或超时后，由 Service 读取一次最新区块头。两家 DEX 并行询价，各自最多使用 15 秒，且预留至少五分之一的剩余时间做主链复核。两家及本次本地回退共用该区块哈希，沿用 [005 的主链校验](../005-swappi-swap/design.md#只读聚合与-rpc-成本)。仅一家成功时再次核实区块仍在主链，再返回该报价。单查 Swappi 时直接读取最新区块头。
 
 - **路径有效**　保留候选路径和拆单比例，按各路分得的固定投入或固定产出调用链上 Quoter。各路收付、总额和价格影响以同一区块的链上结果为准。API 区块较早不会单独触发回退，但原分配比例在新区块可能已非最优。
 - **方案不可用**　资产、池、路径或分配数量未通过核验，或无法核实全额成交时，按本地单路径策略重新询价。无法确认区块仍在主链上时，丢弃该区块的结果，不混用不同区块的报价。
