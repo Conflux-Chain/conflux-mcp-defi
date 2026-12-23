@@ -31,7 +31,7 @@ func TestTransferApprovalReadOnlyIntegration(t *testing.T) {
 		if err := r.Call(ctx, r.id, "eth_blockNumber", &height); err != nil {
 			t.Fatal(err)
 		}
-		for address, contract := range map[string]bool{publicOwner: false, token: true, transferTo: false} {
+		for address, contract := range map[string]bool{publicOwner: false, token: true, transferTo: false, emptyFeeOwner: false} {
 			var code hexutil.Bytes
 			if err := r.Call(ctx, r.id, "eth_getCode", &code, address, "latest"); err != nil || (len(code) > 0) != contract {
 				t.Fatalf("contract check for %s: expected contract=%t, err=%v", address, contract, err)
@@ -74,6 +74,7 @@ func TestTransferApprovalReadOnlyIntegration(t *testing.T) {
 			out.WalletRequest.Params[0].Data != "0x095ea7b3"+spenderWord+strings.Repeat("0", 64) {
 			t.Fatal("invalid zero approval preview")
 		}
+		checkLiveFeeShortfalls(t, ctx, session, r, token)
 		t.Logf("chainId=%d startBlock=%d USDT=%s allowance=%s zero approval gas=%s reservedFee=%s Drip", r.id, height, token, got.Allowance, out.FeeEstimate.Gas, out.FeeEstimate.ReservedFee)
 	})
 }
@@ -102,4 +103,44 @@ func checkLiveShortfall(t *testing.T, ctx context.Context, session *mcp.ClientSe
 		return
 	}
 	t.Fatal("no stable balance sample for", name)
+}
+
+// A public address without CFX exercises the full network fee shortfall.
+// Zero is a valid ERC-20 transfer amount, even without a token balance.
+const emptyFeeOwner = "0x0000000000000000000000000000000000000808"
+
+func checkLiveFeeShortfalls(t *testing.T, ctx context.Context, session *mcp.ClientSession, r readOnlyRPC, token string) {
+	t.Helper()
+	var balance hexutil.Big
+	if err := r.Call(ctx, r.id, "eth_getBalance", &balance, emptyFeeOwner, "latest"); err != nil || balance.ToInt().Sign() != 0 {
+		t.Fatal("expected an unfunded address", err)
+	}
+	payload := fmt.Sprintf("%064s%064x", transferTo[2:], 0)
+	for _, tc := range []struct{ name, amount, selector string }{
+		{"prepare_cfx_transfer", "all", ""},
+		{"prepare_erc20_transfer", "0", "0xa9059cbb"},
+		{"prepare_erc20_approval", "0", "0x095ea7b3"},
+	} {
+		args := map[string]any{"chainId": r.id, "from": emptyFeeOwner, "to": transferTo, "amount": tc.amount}
+		tx := map[string]string{"from": emptyFeeOwner, "to": transferTo, "value": "0x0"}
+		if tc.selector != "" {
+			args["token"] = token
+			tx = map[string]string{"from": emptyFeeOwner, "to": token, "data": tc.selector + payload}
+		}
+		if tc.name == "prepare_erc20_approval" {
+			args = map[string]any{"chainId": r.id, "owner": emptyFeeOwner, "token": token, "spender": transferTo, "amount": "0"}
+		}
+		var gas, price hexutil.Big
+		if err := r.Call(ctx, r.id, "eth_estimateGas", &gas, tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Call(ctx, r.id, "eth_gasPrice", &price); err != nil {
+			t.Fatal(err)
+		}
+		cost := new(big.Int).Mul(gas.ToInt(), price.ToInt())
+		margin := new(big.Int).Div(new(big.Int).Add(cost, big.NewInt(4)), big.NewInt(5))
+		want := new(big.Int).Add(cost, margin)
+		checkMCPError(t, ctx, session, tc.name, args, "short by "+want.String()+" Drip")
+		t.Logf("chainId=%d %s gas=%s price=%s fee shortfall=%s Drip", r.id, tc.name, gas.ToInt(), price.ToInt(), want)
+	}
 }
