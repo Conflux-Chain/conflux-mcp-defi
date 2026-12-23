@@ -97,10 +97,10 @@ func TestTransferPrincipalStopsBeforeGas(t *testing.T) {
 
 ### 3. 核实撤销建议的依据
 
-- [ ] 修改 `internal/service/approval_test.go`。替换将普通错误和畸形 Gas 判为必须撤销的旧断言。让 `fakeApprovalRPC` 按 ABI 方法区分 `allowance` 与 `approve`。模拟明确归零原因、近似文本、其他已知原因、Panic、无原因回退和异常数据，记录调用顺序。
-- [ ] 运行 `go test -count=1 ./internal/service -run 'Approval|Allowance'`，复现错误的二次估费。断言首次授权、同额设置、撤销、超时及异常 Gas 均不模拟撤销。
-- [ ] 修改 `internal/service/approval.go`，按[授权判定表](design.md#非零授权调整)使用任务 1 的回退类型和任务 2 的公开错误。精确匹配归零原因，明确标注模拟样本。只有原因不明的合约拒绝才追加一次 `eth_call`，解码检查同一 owner、token、spender 和零金额。
-- [ ] 复跑，核对明确归零时提示先撤销并确认额度为零。原因不明且模拟返回 `true` 时提示“可能”并建议核实规则，`false`、空返回、短值、尾随字节、回退和超时均建议重试。提交 `fix: 按合约回退和只读模拟区分授权失败原因`。
+- [x] 修改 `internal/service/approval_test.go`。替换将普通错误和畸形 Gas 判为必须撤销的旧断言。让 `fakeApprovalRPC` 按 ABI 方法区分 `allowance` 与 `approve`。模拟明确归零原因、近似文本、其他已知原因、Panic、无原因回退和异常数据，记录调用顺序。
+- [x] 运行 `go test -count=1 ./internal/service -run 'Approval|Allowance'`，复现错误的二次估费。断言首次授权、同额设置、撤销、超时及异常 Gas 均不模拟撤销。
+- [x] 修改 `internal/service/approval.go`，按[授权判定表](design.md#非零授权调整)使用任务 1 的回退类型和任务 2 的公开错误。精确匹配归零原因，明确标注模拟样本。只有原因不明的合约拒绝才追加一次 `eth_call`，解码检查同一 owner、token、spender 和零金额。
+- [x] 复跑，核对明确归零时提示先撤销并确认额度为零。原因不明且模拟返回 `true` 时提示“可能”并建议核实规则，`false`、空返回、短值、尾随字节、回退和超时均建议重试。提交 `fix: 按合约回退和只读模拟区分授权失败原因`。
 
 <details><summary>严格校验模拟返回值</summary>
 
