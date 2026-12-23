@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -64,33 +65,56 @@ func NewTransferService(source infrarpc.Caller) *TransferService {
 }
 
 func (s *TransferService) PrepareCFXTransfer(ctx context.Context, chainID int, from, to common.Address, value *big.Int) (TransferPreparation, error) {
+	return s.prepareCFXTransfer(ctx, chainID, from, to, value, false)
+}
+
+func (s *TransferService) prepareCFXTransfer(ctx context.Context, chainID int, from, to common.Address, value *big.Int, all bool) (TransferPreparation, error) {
 	if err := validateTransferAddresses(chainID, from, to); err != nil {
 		return TransferPreparation{}, err
 	}
-	if value == nil || value.Sign() < 0 {
-		return TransferPreparation{}, errors.New("amount must be a non-negative integer")
+	if err := validatePreparationAmount(value); err != nil {
+		return TransferPreparation{}, err
 	}
 	if s == nil || s.source == nil {
 		return TransferPreparation{}, errors.New("RPC source is unavailable")
 	}
 	balance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
-		return TransferPreparation{}, err
+		return TransferPreparation{}, errReadCFX
 	}
-	gas, gasPrice, reservedFee, err := s.estimateCFXFee(ctx, chainID, from, to, value)
+	estimateValue := value
+	if balance.Cmp(value) < 0 {
+		if !all {
+			gap := new(big.Int).Sub(value, balance)
+			return TransferPreparation{}, preparationError(fmt.Sprintf("Insufficient CFX for the transfer, short by %s Drip excluding the network fee.", gap))
+		}
+		// The candidate is stale. Recheck the zero-value fee for the error only.
+		estimateValue = new(big.Int)
+	}
+	gas, gasPrice, reservedFee, err := s.estimateCFXFee(ctx, chainID, from, to, estimateValue)
 	if err != nil {
-		return TransferPreparation{}, err
+		return TransferPreparation{}, feeError(err)
 	}
-	required := new(big.Int).Add(new(big.Int).Set(value), reservedFee)
-	if balance.Cmp(required) < 0 {
-		return TransferPreparation{}, errors.New("insufficient CFX balance")
+	required := new(big.Int).Add(value, reservedFee)
+	requested := value.String()
+	if all {
+		requested = "all"
+		available, err := transferableCFX(balance, reservedFee)
+		if err != nil {
+			return TransferPreparation{}, err
+		}
+		if available.Cmp(value) < 0 {
+			return TransferPreparation{}, preparationError("CFX balance or network fee changed. Retry to recalculate the transferable amount.")
+		}
+	} else if err := feeShortfall(reservedFee, new(big.Int).Sub(balance, value)); err != nil {
+		return TransferPreparation{}, err
 	}
 	return TransferPreparation{
 		ChainID:   chainID,
 		From:      from.Hex(),
 		To:        to.Hex(),
 		AssetKind: "cfx",
-		Requested: value.String(),
+		Requested: requested,
 		Amount:    value.String(),
 		BalanceCheck: TransferBalanceCheck{
 			Balance:    balance.String(),
@@ -123,38 +147,32 @@ func (s *TransferService) PrepareCFXTransferAll(ctx context.Context, chainID int
 	}
 	balance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
-		return TransferPreparation{}, err
+		return TransferPreparation{}, errReadCFX
 	}
-	zero := big.NewInt(0)
-	_, _, reservedFee, err := s.estimateCFXFee(ctx, chainID, from, to, zero)
+	_, _, reservedFee, err := s.estimateCFXFee(ctx, chainID, from, to, new(big.Int))
+	if err != nil {
+		return TransferPreparation{}, feeError(err)
+	}
+	candidate, err := transferableCFX(balance, reservedFee)
 	if err != nil {
 		return TransferPreparation{}, err
 	}
-	if balance.Cmp(reservedFee) <= 0 {
-		return TransferPreparation{}, errors.New("insufficient CFX balance for transfer fee")
-	}
-	candidate := new(big.Int).Sub(balance, reservedFee)
 	for i := 0; i < 3; i++ {
 		_, _, nextFee, estimateErr := s.estimateCFXFee(ctx, chainID, from, to, candidate)
 		if estimateErr != nil {
-			return TransferPreparation{}, estimateErr
+			return TransferPreparation{}, feeError(estimateErr)
 		}
-		if balance.Cmp(nextFee) <= 0 {
-			return TransferPreparation{}, errors.New("insufficient CFX balance for transfer fee")
+		next, err := transferableCFX(balance, nextFee)
+		if err != nil {
+			return TransferPreparation{}, err
 		}
-		next := new(big.Int).Sub(balance, nextFee)
 		if next.Cmp(candidate) == 0 {
 			candidate = next
 			break
 		}
 		candidate = next
 	}
-	preparation, err := s.PrepareCFXTransfer(ctx, chainID, from, to, candidate)
-	if err != nil {
-		return TransferPreparation{}, err
-	}
-	preparation.Requested = "all"
-	return preparation, nil
+	return s.prepareCFXTransfer(ctx, chainID, from, to, candidate, true)
 }
 
 func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int, from, to, token common.Address, amount *big.Int) (TransferPreparation, error) {
@@ -164,25 +182,22 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 	if token == (common.Address{}) {
 		return TransferPreparation{}, errors.New("token address cannot be zero")
 	}
-	if amount == nil || amount.Sign() < 0 {
-		return TransferPreparation{}, errors.New("amount must be a non-negative integer")
+	if err := validatePreparationAmount(amount); err != nil {
+		return TransferPreparation{}, err
 	}
 	if s == nil || s.source == nil {
 		return TransferPreparation{}, errors.New("RPC source is unavailable")
 	}
-	var code string
-	if err := s.source.Call(ctx, chainID, "eth_getCode", &code, token.Hex(), "latest"); err != nil {
-		return TransferPreparation{}, errors.New("cannot read token contract")
-	}
-	if strings.TrimPrefix(code, "0x") == "" {
-		return TransferPreparation{}, errors.New("token contract does not exist")
+	if err := checkTokenContract(ctx, s.source, chainID, token); err != nil {
+		return TransferPreparation{}, err
 	}
 	tokenBalance, err := erc20Balance(ctx, s.source, chainID, token, from)
 	if err != nil {
-		return TransferPreparation{}, err
+		return TransferPreparation{}, errReadToken
 	}
 	if tokenBalance.Cmp(amount) < 0 {
-		return TransferPreparation{}, errors.New("insufficient ERC-20 balance")
+		gap := new(big.Int).Sub(amount, tokenBalance)
+		return TransferPreparation{}, preparationError(fmt.Sprintf("Insufficient ERC-20 balance for %s, short by %s minimum units. The CFX network fee has not been estimated.", token.Hex(), gap))
 	}
 	data, err := encodeERC20Transfer(to, amount)
 	if err != nil {
@@ -191,14 +206,14 @@ func (s *TransferService) PrepareERC20Transfer(ctx context.Context, chainID int,
 	transaction := evmTransaction{From: from.Hex(), To: token.Hex(), Data: data}
 	gas, gasPrice, reservedFee, err := estimateFee(ctx, s.source, chainID, transaction)
 	if err != nil {
-		return TransferPreparation{}, errors.New("cannot estimate ERC-20 gas")
+		return TransferPreparation{}, feeError(err)
 	}
 	nativeBalance, err := nativeBalance(ctx, s.source, chainID, from)
 	if err != nil {
-		return TransferPreparation{}, err
+		return TransferPreparation{}, errReadCFX
 	}
-	if nativeBalance.Cmp(reservedFee) < 0 {
-		return TransferPreparation{}, errors.New("insufficient CFX balance for network fee")
+	if err := feeShortfall(reservedFee, nativeBalance); err != nil {
+		return TransferPreparation{}, err
 	}
 	return TransferPreparation{
 		ChainID:   chainID,

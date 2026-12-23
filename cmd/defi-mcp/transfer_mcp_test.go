@@ -150,7 +150,7 @@ func TestTransferErrorsRemainSanitized(t *testing.T) {
 		t.Fatalf("expected sanitized transfer error: %+v, %v", result, err)
 	}
 	block, ok := result.Content[0].(*mcp.TextContent)
-	if !ok || !strings.Contains(block.Text, "Check chainId") || strings.Contains(block.Text, "amount must be") {
+	if !ok || !strings.Contains(block.Text, "amount") || !strings.Contains(block.Text, "all") || strings.Contains(block.Text, "1.5") {
 		t.Fatalf("unexpected transfer error text: %q", block.Text)
 	}
 }

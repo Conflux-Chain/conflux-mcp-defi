@@ -2,32 +2,34 @@ package service
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 type fakeApprovalRPC struct {
-	calls          []string
-	code           string
-	allowance      string
-	gas            string
-	gasPrice       string
-	balance        string
-	methodErrors   map[string]error
-	responses      map[string]json.RawMessage
-	estimateCalls  int
-	estimateErrors []error
-	estimateValues []string
-	args           map[string][][]any
+	calls        []string
+	code         string
+	allowance    string
+	gas          string
+	gasPrice     string
+	balance      string
+	methodErrors map[string]error
+	probe        string
+	probeErr     error
+	probeChain   int
+	args         map[string][][]any
 }
 
-func (f *fakeApprovalRPC) Call(_ context.Context, _ int, method string, result any, args ...any) error {
+func (f *fakeApprovalRPC) Call(_ context.Context, chainID int, method string, result any, args ...any) error {
 	f.calls = append(f.calls, method)
 	if f.args == nil {
 		f.args = make(map[string][][]any)
@@ -38,29 +40,26 @@ func (f *fakeApprovalRPC) Call(_ context.Context, _ int, method string, result a
 			return err
 		}
 	}
-	if method == "eth_estimateGas" {
-		index := f.estimateCalls
-		f.estimateCalls++
-		if index < len(f.estimateErrors) && f.estimateErrors[index] != nil {
-			return f.estimateErrors[index]
-		}
-	}
-	if f.responses != nil {
-		if raw, ok := f.responses[method]; ok {
-			return json.Unmarshal(raw, result)
-		}
-	}
 	value := ""
 	switch method {
 	case "eth_getCode":
 		value = f.code
 	case "eth_call":
-		value = f.allowance
+		tx := args[0].(evmTransaction)
+		switch {
+		case strings.HasPrefix(tx.Data, "0xdd62ed3e"):
+			value = f.allowance
+		case strings.HasPrefix(tx.Data, "0x095ea7b3"):
+			f.probeChain = chainID
+			if f.probeErr != nil {
+				return f.probeErr
+			}
+			value = f.probe
+		default:
+			return errors.New("unexpected eth_call")
+		}
 	case "eth_estimateGas":
 		value = f.gas
-		if index := f.estimateCalls - 1; index < len(f.estimateValues) && f.estimateValues[index] != "" {
-			value = f.estimateValues[index]
-		}
 	case "eth_gasPrice":
 		value = f.gasPrice
 	case "eth_getBalance":
@@ -145,10 +144,8 @@ func TestPrepareERC20ApprovalAllowsZeroWithoutTokenBalance(t *testing.T) {
 	if got.TargetAllowance != "0" || !strings.HasPrefix(got.WalletRequest.Params[0].Data, "0x095ea7b3") || !strings.HasSuffix(got.WalletRequest.Params[0].Data, strings.Repeat("0", 64)) {
 		t.Fatalf("unexpected zero approval: %+v", got)
 	}
-	for _, method := range source.calls {
-		if method == "eth_getTokenBalance" {
-			t.Fatal("approval preparation must not read token balance")
-		}
+	if calls := source.args["eth_call"]; len(calls) != 1 || !strings.HasPrefix(calls[0][0].(evmTransaction).Data, "0xdd62ed3e") {
+		t.Fatal("expected only allowance", calls)
 	}
 }
 
@@ -163,41 +160,87 @@ func TestPrepareERC20ApprovalRejectsMalformedAllowance(t *testing.T) {
 	}
 }
 
-func TestPrepareERC20ApprovalRejectsInsufficientNativeBalance(t *testing.T) {
-	source, owner, token, spender := approvalFixture()
-	source.balance = "0x1"
-	_, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
-	if err == nil || !strings.Contains(err.Error(), "insufficient CFX balance") {
-		t.Fatalf("got %v, want insufficient native balance", err)
+// Synthetic Error(string) data. No deployed token is assumed to require a reset.
+func approvalRevertReason(reason string) error {
+	padding := (32 - len(reason)%32) % 32
+	data := fmt.Sprintf("08c379a0%064x%064x%s%s", 32, len(reason), hex.EncodeToString([]byte(reason)), strings.Repeat("00", padding))
+	return &infrarpc.RevertError{Data: common.FromHex(data)}
+}
+
+func TestApprovalAdjustmentEvidence(t *testing.T) {
+	const explicit = "ERC20: reset allowance to zero first"
+	unknown := &infrarpc.RevertError{}
+	word := common.BigToHash(big.NewInt(1)).Hex()
+	revert := func(data string) error { return &infrarpc.RevertError{Data: common.FromHex(data)} }
+	for _, tc := range []struct {
+		name     string
+		fault    error
+		probe    string
+		probeErr error
+		hint     string
+	}{
+		{"explicit", approvalRevertReason(explicit), "", nil, "must revoke"},
+		{"unknown", unknown, word, nil, "may need"},
+		{"near match", approvalRevertReason(explicit + "?"), word, nil, "may need"},
+		{"unknown custom", revert("deadbeef"), word, nil, "may need"},
+		{"false", unknown, common.Hash{}.Hex(), nil, "retry"},
+		{"empty", unknown, "0x", nil, "retry"},
+		{"short", unknown, "0x01", nil, "retry"},
+		{"not bool", unknown, common.BigToHash(big.NewInt(2)).Hex(), nil, "retry"},
+		{"trailing bytes", unknown, word + "00", nil, "retry"},
+		{"probe timeout", unknown, word, context.DeadlineExceeded, "retry"},
+		{"probe reverted", unknown, word, unknown, "retry"},
+		{"node message", errors.New(explicit), "", nil, "retry"},
+		{"timeout", context.DeadlineExceeded, "", nil, "retry"},
+		{"gas invalid", nil, "", nil, "retry"},
+		{"malformed revert", revert("08c379a0"), "", nil, "retry"},
+		{"panic", revert("4e487b71" + word[2:]), "", nil, "failed"},
+		{"bad spender", revert("94280d62" + word[2:]), "", nil, "spender"},
+		{"paused", approvalRevertReason("Pausable: paused"), "", nil, "paused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, owner, token, spender := approvalFixture()
+			s.methodErrors = map[string]error{"eth_estimateGas": tc.fault}
+			if tc.fault == nil {
+				s.gas = "0x"
+			}
+			s.probe, s.probeErr = tc.probe, tc.probeErr
+			out, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 71, owner, token, spender, big.NewInt(43))
+			if err == nil || out.WalletRequest.Method != "" {
+				t.Fatal(err, out)
+			}
+			msg := PublicPreparationError(err).Error()
+			if !strings.Contains(msg, tc.hint) || strings.Contains(msg, explicit) || (tc.hint != "must revoke" && tc.hint != "may need" && strings.Contains(msg, "revok")) {
+				t.Errorf("wrong hint: %s", msg)
+			}
+			want := "eth_getCode,eth_call,eth_estimateGas"
+			if tc.probe != "" {
+				want += ",eth_call"
+			}
+			if strings.Join(s.calls, ",") != want {
+				t.Fatalf("calls=%v, want %s", s.calls, want)
+			}
+			if tc.probe != "" {
+				args := s.args["eth_call"][1]
+				tx := args[0].(evmTransaction)
+				expected := "0x095ea7b3" + strings.Repeat("0", 24) + spender.Hex()[2:] + strings.Repeat("0", 64)
+				if s.probeChain != 71 || tx.From != owner.Hex() || tx.To != token.Hex() || tx.Data != expected || tx.Value != "" || args[1] != "latest" {
+					t.Fatal("wrong probe", args)
+				}
+			}
+		})
 	}
 }
 
-func TestPrepareERC20ApprovalReportsResetRequired(t *testing.T) {
-	source, owner, token, spender := approvalFixture()
-	source.estimateErrors = []error{errors.New("execution reverted"), nil}
-	_, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
-	if err == nil || err.Error() != "allowance must be reset to zero before setting a new non-zero amount" {
-		t.Fatalf("got %v, want reset-required error", err)
-	}
-	if strings.Join(source.calls, ",") != "eth_getCode,eth_call,eth_estimateGas,eth_estimateGas" {
-		t.Fatalf("unexpected reset probe sequence: %v", source.calls)
-	}
-}
-
-func TestPrepareERC20ApprovalProbesZeroAfterMalformedTargetGas(t *testing.T) {
-	source, owner, token, spender := approvalFixture()
-	source.estimateValues = []string{"0x", "0x5208"}
-	_, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
-	if err == nil || err.Error() != "allowance must be reset to zero before setting a new non-zero amount" {
-		t.Fatalf("got %v, want reset-required error", err)
-	}
-	if len(source.args["eth_estimateGas"]) != 2 {
-		t.Fatalf("expected target and zero gas estimates, got %d", len(source.args["eth_estimateGas"]))
-	}
-	first := source.args["eth_estimateGas"][0][0].(evmTransaction)
-	second := source.args["eth_estimateGas"][1][0].(evmTransaction)
-	if first.Data == second.Data || !strings.HasSuffix(second.Data, strings.Repeat("0", 64)) {
-		t.Fatalf("zero probe did not use approve(0): first=%s second=%s", first.Data, second.Data)
+func TestApprovalProbeOnlyForNonzeroChanges(t *testing.T) {
+	for _, tc := range []struct{ from, to int64 }{{0, 10}, {10, 10}, {10, 0}} {
+		s, owner, token, spender := approvalFixture()
+		s.allowance = common.BigToHash(big.NewInt(tc.from)).Hex()
+		s.methodErrors = map[string]error{"eth_estimateGas": &infrarpc.RevertError{}}
+		_, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 1030, owner, token, spender, big.NewInt(tc.to))
+		if err == nil || strings.Contains(err.Error(), "revok") || len(s.calls) != 3 {
+			t.Errorf("%v calls=%v err=%v", tc, s.calls, err)
+		}
 	}
 }
 
@@ -205,7 +248,7 @@ func TestApprovalRejectsMalformedTokenCode(t *testing.T) {
 	source, owner, token, spender := approvalFixture()
 	source.code = "not-bytecode"
 	_, err := NewApprovalService(source).GetERC20Allowance(context.Background(), MainnetChainID, owner, token, spender)
-	if err == nil || !strings.Contains(err.Error(), "cannot read token contract") {
+	if err == nil || !strings.Contains(err.Error(), "read token contract") {
 		t.Fatalf("got %v, want sanitized malformed code error", err)
 	}
 }
@@ -249,5 +292,21 @@ func TestERC20ApprovalEncodingUsesStandardSelector(t *testing.T) {
 	}
 	if !strings.HasPrefix(allowance, "0xdd62ed3e") {
 		t.Fatalf("unexpected allowance selector: %s", allowance)
+	}
+}
+
+func TestApprovalFeeWithoutTokenBalance(t *testing.T) {
+	for _, tc := range []struct{ current, target int64 }{{0, 30}, {42, 100}, {42, 0}} {
+		s, owner, token, spender := approvalFixture()
+		s.allowance = common.BigToHash(big.NewInt(tc.current)).Hex()
+		s.balance = "0x1"
+		out, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 71, owner, token, spender, big.NewInt(tc.target))
+		if err == nil || !strings.Contains(err.Error(), "143999 Drip") || out.WalletRequest.Method != "" {
+			t.Errorf("%v: %v", tc, err)
+		}
+		calls := s.args["eth_call"]
+		if len(calls) != 1 || !strings.HasPrefix(calls[0][0].(evmTransaction).Data, "0xdd62ed3e") {
+			t.Fatal("expected only allowance", calls)
+		}
 	}
 }

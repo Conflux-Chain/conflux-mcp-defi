@@ -1,0 +1,240 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const transferTo = "0x2222222222222222222222222222222222222222"
+
+func transferArguments(name string) map[string]any {
+	args := map[string]any{"chainId": 1030, "amount": "100", "token": swapUSDT}
+	switch name {
+	case "prepare_cfx_transfer", "prepare_erc20_transfer":
+		args["from"], args["to"] = swapOwner, transferTo
+		if name == "prepare_cfx_transfer" {
+			delete(args, "token")
+		}
+	default:
+		args["owner"], args["spender"] = swapOwner, transferTo
+		if name == "get_erc20_allowance" {
+			delete(args, "amount")
+		}
+	}
+	return args
+}
+
+// Exercise the production RPC client, including its sanitization of node errors.
+func preparationClient(t *testing.T, results map[string]any) (*mcp.ClientSession, *atomic.Int32) {
+	t.Helper()
+	var count atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		var req struct {
+			ID     json.RawMessage
+			Method string
+			Params []json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		key := req.Method
+		if key == "eth_call" && len(req.Params) > 0 {
+			var tx struct{ Data string }
+			if err := json.Unmarshal(req.Params[0], &tx); err != nil || len(tx.Data) < 10 {
+				t.Error("bad calldata")
+				return
+			}
+			key = tx.Data[:10]
+		}
+		value, ok := results[key]
+		if !ok {
+			t.Error("unexpected call", key)
+		}
+		reply := map[string]any{"jsonrpc": "2.0", "id": req.ID}
+		if fault, ok := value.(map[string]any); ok {
+			reply["error"] = fault
+		} else {
+			reply["result"] = value
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(reply); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	source, err := infrarpc.NewClient(upstream.URL, upstream.URL, upstream.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(source.Close)
+	session, _, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(source), service.NewApprovalService(source), nil, nil))
+	t.Cleanup(cleanup)
+	return session, &count
+}
+
+func TestTransferApprovalInputHintsBeforeRPC(t *testing.T) {
+	session, count := preparationClient(t, nil)
+	for _, name := range []string{"prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"} {
+		t.Run(name, func(t *testing.T) {
+			template := transferArguments(name)
+			for key := range template {
+				args := maps.Clone(template)
+				delete(args, key)
+				checkMCPError(t, t.Context(), session, name, args, key)
+				args[key] = []string{"sensitive"}
+				checkMCPError(t, t.Context(), session, name, args, key)
+				args[key] = "0x" + strings.Repeat("0", 40)
+				if key == "chainId" {
+					args[key] = 99
+				}
+				if key == "amount" {
+					args[key] = "115792089237316195423570985008687907853269984665640564039457584007913129639936"
+					checkMCPError(t, t.Context(), session, name, args, "uint256")
+				}
+				checkMCPError(t, t.Context(), session, name, args, key)
+			}
+			template["sensitive-key"] = "sensitive"
+			checkMCPError(t, t.Context(), session, name, template, "unexpected")
+		})
+	}
+	if count.Load() != 0 {
+		t.Fatal("invalid inputs made RPC calls", count.Load())
+	}
+}
+
+func TestTransferApprovalFailureHints(t *testing.T) {
+	const cfx, token, allowance, approval = "prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"
+	word := func(n int) string { return fmt.Sprintf("0x%064x", n) }
+	defaults := map[string]any{"eth_getCode": "0x6000", "0x70a08231": word(101), "0xdd62ed3e": word(42), "0x095ea7b3": word(1), "eth_getBalance": "0x5", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"}
+	fault := func(code int, data string) map[string]any {
+		return map[string]any{"code": code, "message": "sensitive execution reverted", "data": data}
+	}
+	const reason = "ERC20: reset allowance to zero first"
+	explicit := fmt.Sprintf("0x08c379a0%064x%064x%-128s", 32, len(reason), hex.EncodeToString([]byte(reason)))
+	explicit = strings.ReplaceAll(explicit, " ", "0")
+	for _, tc := range []struct {
+		name, tool, amount, key string
+		result                  any
+		hint                    string
+		calls                   int32
+	}{
+		{"principal", cfx, "100", "eth_getBalance", "0x5a", "10 Drip", 1},
+		{"fee", cfx, "100", "eth_getBalance", "0x69", "3 Drip", 3},
+		{"all short", cfx, "all", "eth_getBalance", "0x5", "3 Drip", 3},
+		{"all exact", cfx, "all", "eth_getBalance", "0x8", "no CFX", 3},
+		{"token short", token, "100", "0x70a08231", word(80), "20 minimum units", 2},
+		{"token fee unknown", token, "100", "0x70a08231", word(80), "CFX network fee has not been estimated", 2},
+		{"token fee", token, "100", "eth_getBalance", "0x5", "3 Drip", 5},
+		{"set fee", approval, "100", "0xdd62ed3e", word(0), "3 Drip", 5},
+		{"change fee", approval, "100", "0xdd62ed3e", word(1), "3 Drip", 5},
+		{"revoke fee", approval, "0", "0xdd62ed3e", word(1), "3 Drip", 5},
+		{"not deployed", allowance, "", "eth_getCode", "0x", "no token contract", 1},
+		{"invalid code", token, "100", "eth_getCode", "0xzz", "read token contract", 1},
+		{"allowance failure", allowance, "", "0xdd62ed3e", fault(-32000, "0x"), "read ERC-20 allowance", 2},
+		{"invalid balance", token, "100", "0x70a08231", "0x1", "read ERC-20 balance", 2},
+		{"balance failure", cfx, "100", "eth_getBalance", fault(-32000, "0x"), "read CFX balance", 1},
+		{"gas price", approval, "100", "eth_gasPrice", "0x", "gas price", 4},
+		{"bad gas", approval, "100", "eth_estimateGas", "0x", "estimate gas", 3},
+		{"node error", approval, "100", "eth_estimateGas", fault(-32000, explicit), "estimate gas", 3},
+		{"must reset", approval, "100", "eth_estimateGas", fault(3, explicit), "must revoke", 3},
+		{"maybe reset", approval, "100", "eth_estimateGas", fault(3, "0x"), "may need", 4},
+		{"cannot confirm", approval, "100", "eth_estimateGas", fault(3, "0x"), "retry", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			results := maps.Clone(defaults)
+			results[tc.key] = tc.result
+			if tc.name == "cannot confirm" {
+				results["0x095ea7b3"] = "0x"
+			}
+			session, count := preparationClient(t, results)
+			args := transferArguments(tc.tool)
+			if tc.amount != "" {
+				args["amount"] = tc.amount
+			}
+			checkMCPError(t, t.Context(), session, tc.tool, args, tc.hint)
+			if count.Load() != tc.calls {
+				t.Fatalf("got %d calls, want %d", count.Load(), tc.calls)
+			}
+		})
+	}
+}
+
+func TestTransferApprovalSuccessfulResults(t *testing.T) {
+	session, _ := preparationClient(t, map[string]any{"eth_getCode": "0x6000", "0x70a08231": fmt.Sprintf("0x%064x", 101), "0xdd62ed3e": fmt.Sprintf("0x%064x", 42), "eth_getBalance": "0x6c", "eth_estimateGas": "0x3", "eth_gasPrice": "0x2"})
+	for _, name := range []string{"prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"} {
+		args := transferArguments(name)
+		got := callMCPTool(t, t.Context(), session, name, args)
+		if name == "get_erc20_allowance" {
+			if got["allowance"] != "42" {
+				t.Fatal(got)
+			}
+		} else if got["walletRequest"] == nil {
+			t.Fatal(name, got)
+		}
+		if name == "prepare_cfx_transfer" {
+			args["amount"] = "all"
+			all := callMCPTool(t, t.Context(), session, name, args)
+			if all["amount"] != "100" || all["requestedAmount"] != "all" {
+				t.Fatal(all)
+			}
+		}
+	}
+}
+
+type preparationDeadlineRPC struct {
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (r *preparationDeadlineRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
+	deadline, _ := ctx.Deadline()
+	r.mu.Lock()
+	r.deadlines = append(r.deadlines, deadline)
+	r.mu.Unlock()
+	return mcpApprovalRPC{}.Call(ctx, id, method, result, args...)
+}
+
+func TestTransferApprovalRPCDeadline(t *testing.T) {
+	for _, name := range []string{"prepare_cfx_transfer", "prepare_erc20_transfer", "get_erc20_allowance", "prepare_erc20_approval"} {
+		t.Run(name, func(t *testing.T) {
+			r := new(preparationDeadlineRPC)
+			session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(r), service.NewApprovalService(r), nil, nil))
+			defer cleanup()
+			args := transferArguments(name)
+			if name == "prepare_erc20_transfer" {
+				args["amount"] = "10"
+			}
+			if name == "prepare_cfx_transfer" {
+				args["amount"] = "all"
+			}
+			writeLimit := time.Now().Add(30 * time.Second)
+			callMCPTool(t, ctx, session, name, args)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.deadlines) < 2 || r.deadlines[0].IsZero() || !r.deadlines[0].Before(writeLimit) {
+				t.Fatalf("missing RPC budget: %v", r.deadlines)
+			}
+			for _, deadline := range r.deadlines[1:] {
+				if deadline.IsZero() || deadline.After(r.deadlines[0]) {
+					t.Fatalf("extended RPC budget: %v", r.deadlines)
+				}
+			}
+		})
+	}
+}

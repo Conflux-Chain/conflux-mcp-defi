@@ -198,7 +198,7 @@ func TestPrepareERC20ApprovalRejectsInvalidAmount(t *testing.T) {
 			t.Fatalf("amount %q should fail as a tool error: %+v, %v", amount, result, err)
 		}
 		block, ok := result.Content[0].(*mcp.TextContent)
-		if !ok || !strings.Contains(block.Text, "Check chainId") || strings.Contains(block.Text, "amount must be") || strings.Contains(block.Text, "unlimited") {
+		if !ok || !strings.Contains(block.Text, "amount") || !strings.Contains(block.Text, "decimal") || strings.Contains(block.Text, "unlimited") {
 			t.Fatalf("amount %q leaked internal error: %q", amount, block.Text)
 		}
 	}

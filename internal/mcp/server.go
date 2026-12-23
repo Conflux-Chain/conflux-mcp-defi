@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -50,9 +51,6 @@ func NewHandlerWithPoS(assets *service.AssetService, transfers *service.Transfer
 	} else if transfers != nil {
 		registerTransactionStatusTool(server, transfers)
 	}
-	if transfers != nil || approvals != nil {
-		server.AddReceivingMiddleware(transferErrors)
-	}
 	server.AddReceivingMiddleware(inputErrors)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
@@ -92,6 +90,8 @@ func inputErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		var hint string
 		switch call.Params.Name {
+		case prepareCFXTransferTool, prepareERC20TransferTool, getERC20AllowanceTool, prepareERC20ApprovalTool:
+			hint = preparationInputHint(call.Params.Name, call.Params.Arguments)
 		case listPoSPoolsTool:
 			hint = "Pass only chainId 1030 or 71."
 		case posPositionsTool:
@@ -110,4 +110,37 @@ func inputErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		res.Content = []mcp.Content{&mcp.TextContent{Text: hint}}
 		return result, nil
 	}
+}
+
+// SDK validation errors can include the caller's keys and values. Inspect only
+// declared fields on that failure path, without parsing or quoting SDK text.
+func preparationInputHint(name string, raw json.RawMessage) string {
+	var args map[string]json.RawMessage
+	if len(raw) > 0 && json.Unmarshal(raw, &args) != nil {
+		return "Pass the tool arguments as a JSON object."
+	}
+	var chainID int
+	if json.Unmarshal(args["chainId"], &chainID) != nil || (chainID != service.MainnetChainID && chainID != service.TestnetChainID) {
+		return "Pass chainId as the integer 1030 or 71."
+	}
+	addresses := []string{"owner", "token", "spender"}
+	switch name {
+	case prepareCFXTransferTool:
+		addresses = []string{"from", "to"}
+	case prepareERC20TransferTool:
+		addresses = []string{"from", "to", "token"}
+	}
+	for _, field := range addresses {
+		var value string
+		if json.Unmarshal(args[field], &value) != nil || value == "" {
+			return addressHint(field).Error()
+		}
+	}
+	if name != getERC20AllowanceTool {
+		var amount string
+		if json.Unmarshal(args["amount"], &amount) != nil || amount == "" {
+			return amountHint(name).Error()
+		}
+	}
+	return "Remove unexpected arguments. Pass only the fields listed for this tool."
 }

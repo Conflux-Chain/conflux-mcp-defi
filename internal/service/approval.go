@@ -1,12 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math/big"
-	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
@@ -50,7 +51,7 @@ func (s *ApprovalService) GetERC20Allowance(ctx context.Context, chainID int, ow
 	if s == nil || s.source == nil {
 		return ERC20Allowance{}, errors.New("RPC source is unavailable")
 	}
-	if err := s.checkTokenContract(ctx, chainID, token); err != nil {
+	if err := checkTokenContract(ctx, s.source, chainID, token); err != nil {
 		return ERC20Allowance{}, err
 	}
 	allowance, err := s.readERC20Allowance(ctx, chainID, owner, token, spender)
@@ -67,13 +68,13 @@ func (s *ApprovalService) PrepareERC20Approval(ctx context.Context, chainID int,
 	if err := validateApprovalAddresses(chainID, owner, token, spender); err != nil {
 		return ApprovalPreparation{}, err
 	}
-	if targetAllowance == nil || targetAllowance.Sign() < 0 {
-		return ApprovalPreparation{}, errors.New("amount must be a non-negative integer")
+	if err := validatePreparationAmount(targetAllowance); err != nil {
+		return ApprovalPreparation{}, err
 	}
 	if s == nil || s.source == nil {
 		return ApprovalPreparation{}, errors.New("RPC source is unavailable")
 	}
-	if err := s.checkTokenContract(ctx, chainID, token); err != nil {
+	if err := checkTokenContract(ctx, s.source, chainID, token); err != nil {
 		return ApprovalPreparation{}, err
 	}
 	currentAllowance, err := s.readERC20Allowance(ctx, chainID, owner, token, spender)
@@ -87,26 +88,18 @@ func (s *ApprovalService) PrepareERC20Approval(ctx context.Context, chainID int,
 	tx := evmTransaction{From: owner.Hex(), To: token.Hex(), Data: data}
 	gas, gasPrice, reservedFee, estimateErr := estimateFee(ctx, s.source, chainID, tx)
 	if estimateErr != nil {
-		if errors.Is(estimateErr, errCannotEstimateGas) && currentAllowance.Sign() > 0 && targetAllowance.Sign() > 0 {
-			zeroData, encodeErr := encodeERC20Approve(spender, big.NewInt(0))
-			if encodeErr == nil {
-				zeroTx := evmTransaction{From: owner.Hex(), To: token.Hex(), Data: zeroData}
-				var zeroGasRaw string
-				if callErr := s.source.Call(ctx, chainID, "eth_estimateGas", &zeroGasRaw, zeroTx); callErr == nil {
-					if _, parseErr := parseQuantity(zeroGasRaw, "gas estimate"); parseErr == nil {
-						return ApprovalPreparation{}, errors.New("allowance must be reset to zero before setting a new non-zero amount")
-					}
-				}
-			}
+		var revert *infrarpc.RevertError
+		if currentAllowance.Sign() > 0 && targetAllowance.Sign() > 0 && currentAllowance.Cmp(targetAllowance) != 0 && errors.As(estimateErr, &revert) {
+			return ApprovalPreparation{}, s.adjustmentError(ctx, chainID, tx, spender, revert.Data)
 		}
-		return ApprovalPreparation{}, errors.New("cannot estimate ERC-20 approval gas")
+		return ApprovalPreparation{}, feeError(estimateErr)
 	}
 	native, err := nativeBalance(ctx, s.source, chainID, owner)
 	if err != nil {
-		return ApprovalPreparation{}, err
+		return ApprovalPreparation{}, errReadCFX
 	}
-	if native.Cmp(reservedFee) < 0 {
-		return ApprovalPreparation{}, errors.New("insufficient CFX balance for network fee")
+	if err := feeShortfall(reservedFee, native); err != nil {
+		return ApprovalPreparation{}, err
 	}
 	return ApprovalPreparation{
 		ChainID: chainID, Owner: owner.Hex(), Token: token.Hex(), Spender: spender.Hex(),
@@ -133,22 +126,6 @@ func validateApprovalAddresses(chainID int, owner, token, spender common.Address
 	return nil
 }
 
-func (s *ApprovalService) checkTokenContract(ctx context.Context, chainID int, token common.Address) error {
-	var code string
-	if err := s.source.Call(ctx, chainID, "eth_getCode", &code, token.Hex(), "latest"); err != nil {
-		return errors.New("cannot read token contract")
-	}
-	code = strings.TrimSpace(code)
-	bytecode, err := hexutil.Decode(code)
-	if err != nil {
-		return errors.New("cannot read token contract")
-	}
-	if len(bytecode) == 0 {
-		return errors.New("token contract does not exist")
-	}
-	return nil
-}
-
 func (s *ApprovalService) readERC20Allowance(ctx context.Context, chainID int, owner, token, spender common.Address) (*big.Int, error) {
 	data, err := encodeERC20Allowance(owner, spender)
 	if err != nil {
@@ -157,7 +134,76 @@ func (s *ApprovalService) readERC20Allowance(ctx context.Context, chainID int, o
 	var raw string
 	call := evmTransaction{From: owner.Hex(), To: token.Hex(), Data: data}
 	if err := s.source.Call(ctx, chainID, "eth_call", &raw, call, "latest"); err != nil {
-		return nil, errors.New("cannot read ERC-20 allowance")
+		return nil, errReadAllowance
 	}
-	return decodeERC20Uint256(raw, "allowance")
+	amount, err := decodeERC20Uint256(raw, "allowance")
+	if err != nil {
+		return nil, errReadAllowance
+	}
+	return amount, nil
+}
+
+func (s *ApprovalService) adjustmentError(ctx context.Context, chainID int, tx evmTransaction, spender common.Address, data []byte) error {
+	if err := approvalRevert(data); err != nil {
+		return err
+	}
+	// An empty or unrecognized revert alone cannot establish a reset rule.
+	// Simulate a zero approval with the same owner, token and spender.
+	zero, err := encodeERC20Approve(spender, new(big.Int))
+	if err != nil {
+		return feeError(errCannotEstimateGas)
+	}
+	tx.Data = zero
+	var raw string
+	if err := s.source.Call(ctx, chainID, "eth_call", &raw, tx, "latest"); err == nil {
+		value, err := decodeERC20Uint256(raw, "approval result")
+		if err == nil && value.Cmp(big.NewInt(1)) == 0 {
+			return preparationError("The token rejected the change. You may need to revoke the allowance first. Check the token rules before proceeding.")
+		}
+	}
+	return preparationError("The token rejected the change and the zero-allowance simulation could not be verified. Please retry.")
+}
+
+// approvalRevert returns nil only for a confirmed revert with no known cause.
+// Never quote a token's untrusted revert message in a tool response.
+func approvalRevert(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	const invalid = preparationError("Cannot verify why the token rejected the allowance change. Please retry.")
+	if len(data) < 4 || (len(data)-4)%32 != 0 {
+		return invalid
+	}
+	switch hexutil.Encode(data[:4]) {
+	case "0x4e487b71": // Panic(uint256)
+		if len(data) != 36 {
+			return invalid
+		}
+		return preparationError("The token contract failed during approval. Check the token contract before retrying.")
+	case "0x94280d62": // ERC20InvalidSpender(address)
+		if len(data) != 36 || !bytes.Equal(data[4:16], make([]byte, 12)) {
+			return invalid
+		}
+		return preparationError("The token rejected the spender. Check the spender address.")
+	case "0x08c379a0": // Error(string)
+		reason, err := abi.UnpackRevert(data)
+		if err != nil {
+			return invalid
+		}
+		// UnpackRevert alone permits trailing bytes and non-canonical offsets.
+		stringType, _ := abi.NewType("string", "", nil)
+		packed, err := (abi.Arguments{{Type: stringType}}).Pack(reason)
+		if err != nil || !bytes.Equal(packed, data[4:]) {
+			return invalid
+		}
+		switch reason {
+		case "ERC20: reset allowance to zero first", "allowance must be reset to zero before setting a new non-zero amount":
+			return preparationError("You must revoke the existing allowance first. Confirm it is zero with get_erc20_allowance before setting the new amount.")
+		case "ERC20: approve to the zero address":
+			return preparationError("The token rejected the spender. Check the spender address.")
+		case "Pausable: paused":
+			return preparationError("The token contract is paused. Retry when approvals resume.")
+		}
+	}
+	return nil
 }
