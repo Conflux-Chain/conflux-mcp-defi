@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -130,15 +132,21 @@ func (s *SwapService) QuoteSwap(ctx context.Context, req SwapQuoteRequest) (Swap
 	if err != nil {
 		return SwapQuotes{}, fmt.Errorf("%s: %w", strings.Join(dexes, ", "), err)
 	}
-	list := SwapQuotes{ChainID: req.ChainID}
-	for _, dex := range dexes {
+	// Bound the two independent reads without renewing the request deadline.
+	type outcome struct {
+		offer SwapOffer
+		err   error
+	}
+	results := make([]outcome, len(dexes))
+	run := func(ctx context.Context, i int) {
+		dex := dexes[i]
 		q := SwapQuote{ChainID: req.ChainID, DEX: dex, TokenIn: req.TokenIn, TokenOut: req.TokenOut}
 		if exactIn {
 			q.AmountIn = fixed.String()
 		} else {
 			q.AmountOut = fixed.String()
 		}
-		offer := SwapOffer{Quote: q, QuotedAt: block.Timestamp, BlockNumber: strconv.FormatUint(block.Number, 10), BlockHash: block.Hash.Hex(), Warnings: swapTokenWarnings(q)}
+		offer := SwapOffer{Quote: q, QuotedAt: block.Timestamp, BlockNumber: strconv.FormatUint(block.Number, 10), BlockHash: block.Hash.Hex(), Warnings: []SwapWarning{}}
 		var failure error
 		if dex == "swappi" {
 			failure = s.swappiOffer(ctx, block, trade, &offer)
@@ -150,14 +158,49 @@ func (s *SwapService) QuoteSwap(ctx context.Context, req SwapQuoteRequest) (Swap
 				failure = applyWallRoutes(&offer, routes)
 			}
 		}
-		if err := ctx.Err(); err != nil {
-			return SwapQuotes{}, err
+
+		if ctx.Err() == context.DeadlineExceeded {
+			failure = errors.New("on-chain quote timed out")
 		}
-		if failure != nil {
-			list.Failures = append(list.Failures, SwapFailure{DEX: dex, Reason: failure.Error()})
+		if failure == nil {
+			var mids []string
+			if dex == "wallfreex" {
+				for _, route := range offer.Routes {
+					mids = append(mids, route.Path[1:len(route.Path)-1]...)
+				}
+			}
+			offer.Warnings = append(swapTokenWarnings(q, mids...), offer.Warnings...)
+		}
+		results[i] = outcome{offer, failure}
+	}
+	if len(dexes) == 1 {
+		run(ctx, 0)
+	} else {
+		budget := 15 * time.Second
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining := time.Until(deadline)
+			budget = min(budget, remaining-remaining/5)
+		}
+		var group sync.WaitGroup
+		for i := range dexes {
+			group.Go(func() {
+				child, cancel := context.WithTimeout(ctx, budget)
+				defer cancel()
+				run(child, i)
+			})
+		}
+		group.Wait()
+	}
+	if err := ctx.Err(); err != nil {
+		return SwapQuotes{}, err
+	}
+	list := SwapQuotes{ChainID: req.ChainID}
+	for i, result := range results {
+		if result.err != nil {
+			list.Failures = append(list.Failures, SwapFailure{DEX: dexes[i], Reason: result.err.Error()})
 			continue
 		}
-		list.Quotes = append(list.Quotes, offer)
+		list.Quotes = append(list.Quotes, result.offer)
 	}
 	if len(list.Quotes) == 0 {
 		var messages []string
@@ -319,10 +362,16 @@ func priceSwapPath(snapshot swappi.Snapshot, path []common.Address, fixed *big.I
 	return route, true
 }
 
-func swapTokenWarnings(q SwapQuote) []SwapWarning {
+func swapTokenWarnings(q SwapQuote, mids ...string) []SwapWarning {
 	tokens, _ := ListWhitelistedTokens(q.ChainID)
 	warnings := []SwapWarning{}
-	for _, token := range []string{q.TokenIn, q.TokenOut} {
+	seen := map[string]bool{}
+	for _, token := range append([]string{q.TokenIn, q.TokenOut}, mids...) {
+		key := strings.ToLower(token)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		if token == "CFX" || slices.ContainsFunc(tokens, func(t Token) bool { return strings.EqualFold(t.Address, token) }) {
 			continue
 		}

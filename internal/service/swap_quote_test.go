@@ -79,7 +79,7 @@ func (r *quoteRPC) service(t *testing.T) *SwapService {
 	return NewSwapService(c, nil, r)
 }
 
-func (r *quoteRPC) Call(_ context.Context, id int, method string, result any, args ...any) error {
+func (r *quoteRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
 	r.calls = append(r.calls, method)
 	if r.id != id {
 		return errors.New("unexpected chain")
@@ -89,6 +89,9 @@ func (r *quoteRPC) Call(_ context.Context, id int, method string, result any, ar
 	case "eth_chainId":
 		*result.(*hexutil.Uint64) = hexutil.Uint64(id)
 	case "eth_getCode":
+		if r.fault == "orphan" {
+			return errors.New("orphaned")
+		}
 		*result.(*hexutil.Bytes) = hexutil.Bytes{1}
 	case "eth_getBlockByNumber":
 		data, err := json.Marshal(map[string]any{"number": hexutil.EncodeUint64(r.block), "hash": hash, "timestamp": hexutil.EncodeUint64(r.timestamp)})
@@ -118,6 +121,10 @@ func (r *quoteRPC) Call(_ context.Context, id int, method string, result any, ar
 		case "0xad5c4648":
 			*out = common.LeftPadBytes(r.d.WCFX[:], 32)
 		case "0xd06ca61f", "0x1f00ca74":
+			if r.fault == "timeout" {
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			if r.fault == "rpc" {
 				return errors.New("upstream private details")
 			}

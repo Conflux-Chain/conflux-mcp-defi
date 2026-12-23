@@ -111,6 +111,9 @@ func (r *RPC) Call(ctx context.Context, id int, method string, result any, args 
 }
 func (r *RPC) reply(call infrarpc.Call3) []byte {
 	b := call.CallData
+	if r.Fault == "multihop" || r.Fault == "partial-hop" {
+		return r.multiHopReply(call)
+	}
 	switch hexutil.Encode(b[:4]) {
 	case "0x1698ee82":
 		a, z := common.BytesToAddress(b[4:36]), common.BytesToAddress(b[36:68])
@@ -134,6 +137,9 @@ func (r *RPC) reply(call infrarpc.Call3) []byte {
 		return slot
 	case "0xcdca1753", "0x2f80bb1d":
 		input := b[0] == 0xcd
+		if new(big.Int).SetBytes(b[68:100]).Int64() != 43 {
+			return nil
+		}
 		path := b[100:143]
 		fee := new(big.Int).SetBytes(path[20:23]).Uint64()
 		idx := 0
@@ -161,6 +167,72 @@ func (r *RPC) reply(call infrarpc.Call3) []byte {
 			return nil
 		}
 		return amount.FillBytes(make([]byte, 32))
+	}
+	return nil
+}
+
+// A direct pool loses ten units. Each pool on the three-hop route loses one.
+// The middle pool can also report a nominal output after a partial fill.
+func (r *RPC) multiHopReply(call infrarpc.Call3) []byte {
+	b := call.CallData
+	tokens := []common.Address{r.In, r.D.Candidates[1], r.D.Candidates[2], r.Out}
+	fees := []int64{500, 10000, 3000}
+	edge := func(a, z common.Address, fee int64) int {
+		for i, f := range fees {
+			if tokens[i] == a && tokens[i+1] == z && f == fee {
+				return i
+			}
+		}
+		if a == r.In && z == r.Out && fee == 3000 {
+			return 3
+		}
+		return -1
+	}
+	switch hexutil.Encode(b[:4]) {
+	case "0x1698ee82":
+		a, z := common.BytesToAddress(b[4:36]), common.BytesToAddress(b[36:68])
+		fee := new(big.Int).SetBytes(b[68:]).Int64()
+		i := max(edge(a, z, fee), edge(z, a, fee))
+		if i < 0 {
+			return make([]byte, 32)
+		}
+		return common.LeftPadBytes([]byte{byte(17 + i)}, 32)
+	case "0x3850c7bd":
+		slot := make([]byte, 224)
+		slot[19], slot[223] = 1, 1
+		return slot
+	case "0xcdca1753", "0x2f80bb1d":
+		input := b[0] == 0xcd
+		n := int(new(big.Int).SetBytes(b[68:100]).Int64())
+		if n < 43 || n > len(b)-100 || (n-20)%23 != 0 {
+			return nil
+		}
+		path := b[100 : 100+n]
+		amount := new(big.Int).SetBytes(b[36:68]).Int64()
+		for len(path) > 20 {
+			a, z := common.BytesToAddress(path[:20]), common.BytesToAddress(path[23:43])
+			if !input {
+				a, z = z, a
+			}
+			i := edge(a, z, new(big.Int).SetBytes(path[20:23]).Int64())
+			if i < 0 {
+				return nil
+			}
+			delta := int64(1)
+			if i == 3 {
+				delta = 10
+			}
+			if input {
+				amount -= delta
+			} else {
+				amount += delta
+				if i == 1 && r.Fault == "partial-hop" {
+					amount--
+				}
+			}
+			path = path[23:]
+		}
+		return big.NewInt(amount).FillBytes(make([]byte, 32))
 	}
 	return nil
 }

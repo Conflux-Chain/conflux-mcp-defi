@@ -11,7 +11,11 @@ import (
 func TestQuoteSwapOneUnit(t *testing.T) {
 	const a, b = "10000000000000000000", "9999999999999999999"
 	offers := []SwapOffer{{Quote: SwapQuote{QuotedAmount: b}}, {Quote: SwapQuote{QuotedAmount: a}}}
+	offers = append(offers, SwapOffer{Quote: SwapQuote{DEX: "swappi", QuotedAmount: a}})
 	sortOffers(offers, true)
+	if len(offers) != 3 || offers[1].Quote.DEX != "swappi" || offers[1].Quote.QuotedAmount != a {
+		t.Fatal(offers)
+	}
 	if offers[0].Quote.QuotedAmount != a {
 		t.Fatal(offers)
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testRequest() Request {
@@ -70,5 +71,18 @@ func TestWallFreeXRoutingErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		srv.Close()
+	}
+}
+func TestWallFreeXRoutingTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer srv.Close()
+	hc := srv.Client()
+	hc.Timeout = 100 * time.Millisecond
+	c := NewClient(deployRPC{}, hc, srv.URL)
+	if err := c.Verify(t.Context(), 71); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Candidates(t.Context(), testRequest()); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatal(err)
 	}
 }

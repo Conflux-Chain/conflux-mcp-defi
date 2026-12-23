@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestWallFreeXFallback(t *testing.T) {
@@ -80,7 +82,19 @@ func TestWallFreeXComparison(t *testing.T) {
 			t.Fatal(hits.Load(), err)
 		}
 		req.DEX = "all"
+		r.fault = "timeout"
+		ctx, cancel := context.WithTimeout(t.Context(), 600*time.Millisecond)
+		other, err := s.QuoteSwap(ctx, req)
+		cancel()
+		if err != nil || len(other.Quotes) != 1 || other.Quotes[0].Quote.DEX != "wallfreex" || len(other.Failures) != 1 || other.Failures[0].DEX != "swappi" || !strings.Contains(other.Failures[0].Reason, "timed out") {
+			t.Fatal(other, err)
+		}
+		r.fault = "orphan"
 		vr.Fault = "batch"
+		if invalid, err := s.QuoteSwap(t.Context(), req); err == nil || len(invalid.Quotes) > 0 {
+			t.Fatal("retained orphaned offer", invalid)
+		}
+		r.fault = ""
 		partial, err := s.QuoteSwap(t.Context(), req)
 		if err != nil || len(partial.Quotes) != 1 || len(partial.Failures) != 1 || partial.Failures[0].DEX != "wallfreex" || strings.Contains(partial.Failures[0].Reason, "sensitive") {
 			t.Fatal(partial, err)
@@ -89,5 +103,42 @@ func TestWallFreeXComparison(t *testing.T) {
 		if _, err := s.QuoteSwap(t.Context(), req); err == nil || !strings.Contains(err.Error(), "wallfreex") || !strings.Contains(err.Error(), "swappi") {
 			t.Fatal(err)
 		}
+	}
+}
+func TestWallFreeXMultiHopFallback(t *testing.T) {
+	for _, exactIn := range []bool{true, false} {
+		r := v3test.New(t, 71, common.HexToHash("0x5"), nil)
+		c := w.NewClient(r, nil, "")
+		if err := c.Verify(t.Context(), 71); err != nil {
+			t.Fatal(err)
+		}
+		req := w.Request{ChainID: 71, In: r.In, Out: r.Out, ExactIn: exactIn, Fixed: big.NewInt(1000)}
+		for _, fault := range []string{"multihop", "partial-hop"} {
+			if !exactIn && fault == "partial-hop" {
+				continue
+			}
+			r.Fault = fault
+			routes, err := localWallFreeX(t.Context(), c, req, infrarpc.Block{Hash: r.Hash})
+			if err != nil || len(routes) != 1 {
+				t.Fatal(err, routes)
+			}
+			route := routes[0]
+			if exactIn && fault == "partial-hop" {
+				if len(route.Hops) != 1 || route.AmountOut.Int64() != 990 {
+					t.Fatal(route)
+				}
+			} else if len(route.Hops) != 3 || route.Hops[1].Fee != 10000 || exactIn && route.AmountOut.Int64() != 997 || !exactIn && route.AmountIn.Int64() != 1003 {
+				t.Fatal(route)
+			}
+		}
+	}
+}
+func TestWallFreeXUnlistedIntermediate(t *testing.T) {
+	d, _ := w.DeploymentFor(71)
+	mid := "0x1111111111111111111111111111111111111111"
+	q := SwapQuote{ChainID: 71, TokenIn: "CFX", TokenOut: d.Candidates[3].Hex()}
+	warnings := swapTokenWarnings(q, mid, mid)
+	if len(warnings) != 1 || !strings.Contains(warnings[0].Message, mid) {
+		t.Fatal(warnings)
 	}
 }
