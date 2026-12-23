@@ -303,16 +303,39 @@ func TestPreparationWhitelistByNetwork(t *testing.T) {
 }
 
 type preparationDeadlineRPC struct {
-	mu        sync.Mutex
-	deadlines []time.Time
+	mu                  sync.Mutex
+	deadlines           []time.Time
+	timeoutAtSimulation bool
 }
 
 func (r *preparationDeadlineRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
 	deadline, _ := ctx.Deadline()
 	r.mu.Lock()
 	r.deadlines = append(r.deadlines, deadline)
+	timedOut := r.timeoutAtSimulation && method == "eth_call" && len(r.deadlines) == 3
 	r.mu.Unlock()
+	if timedOut {
+		return context.DeadlineExceeded
+	}
 	return mcpApprovalRPC{}.Call(ctx, id, method, result, args...)
+}
+
+func TestTransferApprovalSimulationTimeout(t *testing.T) {
+	for _, name := range []string{"prepare_erc20_transfer", "prepare_erc20_approval"} {
+		t.Run(name, func(t *testing.T) {
+			r := &preparationDeadlineRPC{timeoutAtSimulation: true}
+			session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(r), service.NewApprovalService(r), nil, nil))
+			defer cleanup()
+			args := transferArguments(name)
+			args["amount"] = "10"
+			checkMCPError(t, ctx, session, name, args, "simulation. Please retry")
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.deadlines) != 3 {
+				t.Fatalf("unexpected RPC count after timeout: %d", len(r.deadlines))
+			}
+		})
+	}
 }
 
 func TestTransferApprovalRPCDeadline(t *testing.T) {

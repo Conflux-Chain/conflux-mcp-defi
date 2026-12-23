@@ -148,9 +148,9 @@ func TestTransferUnlistedWhitelistFlag(t *testing.T) {
 
 ### 5. 两网只读验收与 PR
 
-- [ ] 扩展 `cmd/defi-mcp/transfer_approval_integration_test.go`。通过 `bothNetworks`、`readOnlyRPC` 和标准 MCP 客户端核实链 ID、区块、USDT 合约及公开账户余额。各网准备转账、非零授权和零额度授权，记录已有额度。余额允许时转账预览取 1 个最小单位，零余额时用 0 并注明边界。
-- [ ] 用独立的 `eth_call` 对照钱包请求，核对发起人、合约、收款人或被授权方、金额和标准返回值。确认 `isWhitelisted` 为真，保留原有余额及费用差额测试。运行 `go test -tags=integration -count=1 -v ./cmd/defi-mcp -run TestTransferApprovalReadOnlyIntegration`，检查两个网络均执行。
-- [ ] 从仓库根目录执行[本地 CI](../../../.github/workflows/ci.yml)和完整集成测试。格式、模块和差异检查应无输出。逐项核对跳过原因，提交 `test: 核验两网 ERC-20 模拟与钱包请求一致性`。
+- [x] 扩展 `cmd/defi-mcp/transfer_approval_integration_test.go`。通过 `bothNetworks`、`readOnlyRPC` 和标准 MCP 客户端核实链 ID、区块、USDT 及 Swappi USDT/WCFX 流动性代币合约。各网准备转账、非零授权和零额度授权，记录已有额度。余额允许时转账预览取 1 个最小单位，零余额时用 0 并注明边界。
+- [x] 用独立的 `eth_call` 对照钱包请求，核对发起人、合约、收款人或被授权方、金额和标准返回值。确认白名单内外标记，保留原有余额及费用差额测试。运行 `go test -tags=integration -count=1 -v ./cmd/defi-mcp -run TestTransferApprovalReadOnlyIntegration`，检查两个网络均执行。
+- [x] 从仓库根目录执行[本地 CI](../../../.github/workflows/ci.yml)和完整集成测试。格式、模块和差异检查应无输出。逐项核对跳过原因，提交 `test: 核验两网 ERC-20 模拟与钱包请求一致性`。
 
 ```sh
 gofmt -l .
@@ -162,5 +162,6 @@ go test -tags=integration -count=1 -v ./...
 git diff --check
 ```
 
-- [ ] 自审并完成独立评审，修复后复验。向 `main` 提交一个草稿 PR，按[验收记录](../../standards/workflow.md#验收记录)列出版本、命令、网络、区块和逐项结果。白名单外代币、非零调整、强制归零或异常返回如仅有模拟样本，逐项标明实网未验证。设计调研不计入验收。
+- [x] 已自审并完成独立评审。补测目标模拟超时，隐藏实网测试中的上游错误详情，独立复核零额度授权。两网均已复验。
+- [ ] 向 `main` 提交一个草稿 PR，按[验收记录](../../standards/workflow.md#验收记录)列出版本、命令、网络、区块和逐项结果。区分模拟与实网样本，说明未验证项。设计调研不计入验收。
 - [ ] 用户批准 PR 和验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并，核对 `main` 提交标题中的真实 PR 编号与链接，再同步和清理分支。
