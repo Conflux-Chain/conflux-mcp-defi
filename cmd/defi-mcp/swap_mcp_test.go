@@ -521,6 +521,7 @@ func TestSwapExactOutputAndErrors(t *testing.T) {
 		})
 	}
 }
+
 func singleOffer(t *testing.T, result map[string]any) map[string]any {
 	t.Helper()
 	offers, ok := result["quotes"].([]any)

@@ -6,15 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
-	w "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
+	"math/big"
+	"strings"
+	"testing"
+
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	ethrpc "github.com/ethereum/go-ethereum/rpc"
-	"math/big"
-	"strings"
-	"testing"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+	w "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 )
 
 type RPC struct {
@@ -37,6 +39,7 @@ func New(t *testing.T, id int, hash common.Hash, base infrarpc.Caller) *RPC {
 	}
 	return &RPC{ID: id, D: d, Hash: hash, Base: base, In: d.WCFX, Out: d.Candidates[3], Loss: [2]int64{1, 2}, batch: a.Methods["aggregate3"]}
 }
+
 func (r *RPC) Candidate(split bool) string {
 	path := func(pool, fee, amount int) string {
 		return fmt.Sprintf(`[{"type":"v3-pool","address":"0x%040x","tokenIn":{"chainId":%d,"address":"%s"},"tokenOut":{"chainId":%d,"address":"%s"},"fee":"%d","amountIn":"%d","amountOut":"%d"}]`, pool, r.ID, r.In, r.ID, r.Out, fee, amount, amount)
@@ -47,6 +50,7 @@ func (r *RPC) Candidate(split bool) string {
 	}
 	return `{"blockNumber":"1","route":[` + routes + "]}"
 }
+
 func (r *RPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
 	if id != r.ID {
 		return errors.New("wrong chain")
@@ -109,6 +113,7 @@ func (r *RPC) Call(ctx context.Context, id int, method string, result any, args 
 	b, _ := json.Marshal(reply)
 	return json.Unmarshal(b, result)
 }
+
 func (r *RPC) reply(call infrarpc.Call3) []byte {
 	b := call.CallData
 	if r.Fault == "multihop" || r.Fault == "partial-hop" {

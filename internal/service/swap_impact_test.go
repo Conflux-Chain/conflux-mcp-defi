@@ -1,11 +1,13 @@
 package service
 
 import (
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
-	"github.com/ethereum/go-ethereum/common"
 	"math/big"
 	"strings"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 )
 
 func TestQuoteSwapOneUnit(t *testing.T) {
@@ -24,6 +26,7 @@ func TestQuoteSwapOneUnit(t *testing.T) {
 		t.Fatal(offers)
 	}
 }
+
 func TestSwapImpactBoundary(t *testing.T) {
 	for _, exactIn := range []bool{true, false} {
 		for _, tc := range []struct {
@@ -62,6 +65,7 @@ func TestSwapImpactBoundary(t *testing.T) {
 		}
 	}
 }
+
 func TestSwapImpactDirection(t *testing.T) {
 	a, b := common.HexToAddress("0x01"), common.HexToAddress("0x02")
 	for _, tc := range []struct {

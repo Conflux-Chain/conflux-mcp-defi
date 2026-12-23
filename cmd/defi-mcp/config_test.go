@@ -131,6 +131,7 @@ func TestUnreadableEnv(t *testing.T) {
 		t.Fatalf("unreadable .env: %v", err)
 	}
 }
+
 func TestWallFreeXConfig(t *testing.T) {
 	const key = "DEFI_MCP_WALLFREEX_QUOTE_URL"
 	t.Chdir(t.TempDir())

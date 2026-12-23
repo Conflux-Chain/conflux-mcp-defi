@@ -143,6 +143,7 @@ func (c *Client) validatePair(chainID int, in, out common.Address) error {
 	}
 	return nil
 }
+
 func (c *Client) Snapshot(ctx context.Context, chainID int, in, out common.Address) (Snapshot, error) {
 	if err := c.validatePair(chainID, in, out); err != nil {
 		return Snapshot{}, err

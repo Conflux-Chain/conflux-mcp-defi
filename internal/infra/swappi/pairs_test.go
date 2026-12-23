@@ -1,11 +1,12 @@
 package swappi
 
 import (
-	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"sync"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 func TestPairKey(t *testing.T) {
@@ -236,6 +237,7 @@ func TestSwappiConcurrentRefresh(t *testing.T) {
 	}
 	r.check(t, "eth_getBlockByNumber", "reserves:15")
 }
+
 func TestSnapshotAtReusesBlock(t *testing.T) {
 	c, r := warm(t, 71)
 	r.block = 16

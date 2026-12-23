@@ -30,6 +30,7 @@ func quoteWallFreeX(ctx context.Context, client *wallfreex.Client, req wallfreex
 	}
 	return routes, []SwapWarning{{Type: "route_fallback", Message: fmt.Sprintf("%s. Using a verified WallFreeX single path. A split could offer a better price.", candidateErr)}}, nil
 }
+
 func localWallFreeX(ctx context.Context, c *wallfreex.Client, req wallfreex.Request, b infrarpc.Block) ([]wallfreex.Route, error) {
 	d, err := wallfreex.DeploymentFor(req.ChainID)
 	if err != nil {

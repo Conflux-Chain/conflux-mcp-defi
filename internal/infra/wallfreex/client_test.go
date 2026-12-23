@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"testing"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
-	"testing"
 )
 
 type deployRPC struct{ fault string }
@@ -49,6 +50,7 @@ func (r deployRPC) Call(ctx context.Context, id int, m string, result any, args 
 	raw, _ := json.Marshal(reply)
 	return json.Unmarshal(raw, result)
 }
+
 func TestWallFreeXVerification(t *testing.T) {
 	for _, id := range []int{71, 1030} {
 		d, _ := DeploymentFor(id)

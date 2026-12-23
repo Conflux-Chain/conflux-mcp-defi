@@ -44,6 +44,7 @@ func (c *Client) QuotePaths(ctx context.Context, req Request, b infrarpc.Block, 
 	}
 	return c.prices(ctx, req.ChainID, b, parts, req.ExactIn)
 }
+
 func (c *Client) prices(ctx context.Context, id int, b infrarpc.Block, parts []Allocation, exactIn bool) ([]*big.Int, error) {
 	d, err := DeploymentFor(id)
 	if err != nil {

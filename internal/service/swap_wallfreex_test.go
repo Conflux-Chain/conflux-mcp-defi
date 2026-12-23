@@ -4,10 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
-	w "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
-	"github.com/ethereum/go-ethereum/common"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +11,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+	w "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
 )
 
 func TestWallFreeXFallback(t *testing.T) {
@@ -41,6 +43,7 @@ func TestWallFreeXFallback(t *testing.T) {
 		}
 	}
 }
+
 func TestWallFreeXComparison(t *testing.T) {
 	for _, exactIn := range []bool{true, false} {
 		r := newQuoteRPC(t, 71)
@@ -105,6 +108,7 @@ func TestWallFreeXComparison(t *testing.T) {
 		}
 	}
 }
+
 func TestWallFreeXMultiHopFallback(t *testing.T) {
 	for _, exactIn := range []bool{true, false} {
 		r := v3test.New(t, 71, common.HexToHash("0x5"), nil)
@@ -133,6 +137,7 @@ func TestWallFreeXMultiHopFallback(t *testing.T) {
 		}
 	}
 }
+
 func TestWallFreeXUnlistedIntermediate(t *testing.T) {
 	d, _ := w.DeploymentFor(71)
 	mid := "0x1111111111111111111111111111111111111111"

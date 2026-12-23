@@ -2,11 +2,12 @@ package wallfreex
 
 import (
 	"bytes"
+	"math/big"
+	"testing"
+
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
-	"math/big"
-	"testing"
 )
 
 func TestRouterMulticall(t *testing.T) {

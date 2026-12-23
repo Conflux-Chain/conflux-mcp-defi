@@ -1,9 +1,10 @@
 package wallfreex
 
 import (
-	"github.com/ethereum/go-ethereum/common"
 	"math/big"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
 )
 
 func TestFullInput(t *testing.T) {
@@ -12,6 +13,7 @@ func TestFullInput(t *testing.T) {
 		t.Fatal("incorrect full-input verification")
 	}
 }
+
 func TestWallFreeXLongAPIRoute(t *testing.T) {
 	req := testRequest()
 	a, b, c := common.HexToAddress("0x1"), common.HexToAddress("0x2"), common.HexToAddress("0x3")

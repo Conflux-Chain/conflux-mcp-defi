@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +16,9 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
 )
 
 func TestSwapLimit(t *testing.T) {
@@ -480,6 +481,7 @@ func TestPrepareSwapInvalidBeforeRPC(t *testing.T) {
 		}
 	}
 }
+
 func TestSwapLimitsByRoute(t *testing.T) {
 	for _, tc := range []struct {
 		exactIn    bool
@@ -504,6 +506,7 @@ func TestSwapLimitsOverflow(t *testing.T) {
 		}
 	}
 }
+
 func TestPrepareSwapWallFreeX(t *testing.T) {
 	for _, exactIn := range []bool{true, false} {
 		for _, native := range []string{"in", "out", "neither"} {

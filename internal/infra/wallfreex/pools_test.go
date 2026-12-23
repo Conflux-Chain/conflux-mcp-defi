@@ -1,12 +1,14 @@
 package wallfreex_test
 
 import (
+	"math/big"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	w "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
-	"github.com/ethereum/go-ethereum/common"
-	"math/big"
-	"testing"
 )
 
 func TestWallFreeXPoolVerification(t *testing.T) {

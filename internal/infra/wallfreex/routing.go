@@ -20,10 +20,12 @@ type Request struct {
 	Fixed   *big.Int
 	ExactIn bool
 }
+
 type Hop struct {
 	In, Out, Pool common.Address
 	Fee           uint32
 }
+
 type Allocation struct {
 	Hops  []Hop
 	Fixed *big.Int
@@ -77,6 +79,7 @@ func (c *Client) Candidates(ctx context.Context, req Request) ([]Allocation, err
 	}
 	return decodeRoutes(raw, req)
 }
+
 func routingError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -91,6 +94,7 @@ type routeToken struct {
 	ChainID int
 	Address common.Address
 }
+
 type routePool struct {
 	Type                string
 	Address             common.Address

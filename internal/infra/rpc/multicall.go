@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-
 	"strings"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -47,7 +46,7 @@ func Aggregate3(ctx context.Context, source Caller, chainID int, hash common.Has
 	}
 	data, err := multicallABI.Pack("aggregate3", calls)
 	if err != nil {
-		return nil, errors.New("cannot encode Multicall3 response")
+		return nil, errors.New("cannot encode Multicall3 request")
 	}
 	raw, err := CallAt(ctx, source, chainID, hash, contract, data)
 	if err != nil {

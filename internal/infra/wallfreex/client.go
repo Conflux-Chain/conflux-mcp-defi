@@ -56,6 +56,7 @@ func NewClient(source infrarpc.Caller, httpClient *http.Client, quoteURL string)
 	}
 	return &Client{source: source, http: httpClient, url: quoteURL}
 }
+
 func (c *Client) Ready(chainID int) bool {
 	if c == nil {
 		return false

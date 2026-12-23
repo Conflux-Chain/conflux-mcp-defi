@@ -8,11 +8,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
+
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/swappi"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
-	"github.com/ethereum/go-ethereum/common"
 )
 
 func TestWallFreeXMCP(t *testing.T) {

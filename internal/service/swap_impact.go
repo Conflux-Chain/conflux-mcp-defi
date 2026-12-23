@@ -3,8 +3,9 @@ package service
 import (
 	"errors"
 	"fmt"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 	"math/big"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 )
 
 // Keep theoretical amounts fractional until after summing across split routes.
@@ -16,6 +17,7 @@ type swapImpact struct {
 func newImpact(in, out *big.Int, rate *big.Rat) swapImpact {
 	return swapImpact{in, out, new(big.Rat).Quo(new(big.Rat).SetInt(out), rate), new(big.Rat).Mul(new(big.Rat).SetInt(in), rate)}
 }
+
 func poolRate(r wallfreex.Route) *big.Rat {
 	rate := big.NewRat(1, 1)
 	scale := new(big.Int).Lsh(big.NewInt(1), 192)
@@ -29,12 +31,14 @@ func poolRate(r wallfreex.Route) *big.Rat {
 	}
 	return rate
 }
+
 func (v swapImpact) percent() (string, bool) {
 	ratio := new(big.Rat).Quo(new(big.Rat).SetInt(v.out), v.theoryOut)
 	loss := new(big.Rat).Sub(big.NewRat(1, 1), ratio)
 	pct := loss.Mul(loss, big.NewRat(100, 1))
 	return pct.FloatString(4), pct.Cmp(big.NewRat(15, 1)) > 0
 }
+
 func (v swapImpact) apply(offer *SwapOffer) {
 	display, high := v.percent()
 	offer.PriceImpactPercent = display
@@ -52,6 +56,7 @@ func (v swapImpact) apply(offer *SwapOffer) {
 	}
 	offer.Warnings = append(offer.Warnings, SwapWarning{Type: "high_price_impact", Message: fmt.Sprintf("The swap's exchange rate drops by about %s%% (over 15%%). %s All amounts are in minimum units. The quote includes this difference. A slippage limit only protects against further adverse changes. Try a smaller amount and request a new quote.", display, comparison)})
 }
+
 func applyWallRoutes(offer *SwapOffer, routes []wallfreex.Route) error {
 	total := swapImpact{new(big.Int), new(big.Int), new(big.Rat), new(big.Rat)}
 	for _, r := range routes {

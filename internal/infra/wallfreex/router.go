@@ -2,8 +2,9 @@ package wallfreex
 
 import (
 	"errors"
-	"github.com/ethereum/go-ethereum/common"
 	"math/big"
+
+	"github.com/ethereum/go-ethereum/common"
 )
 
 // The two router tuples differ in the meaning of the last two words only.
@@ -19,12 +20,14 @@ type Leg struct {
 	Hops         []Hop
 	Fixed, Limit *big.Int
 }
+
 type RouterSwap struct {
 	Legs                         []Leg
 	ExactIn, NativeIn, NativeOut bool
 	Router, Recipient            common.Address
 	Deadline                     uint64
 }
+
 type routerParams struct {
 	Path                   []byte
 	Recipient              common.Address

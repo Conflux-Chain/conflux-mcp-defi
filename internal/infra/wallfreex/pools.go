@@ -59,6 +59,7 @@ func key(a, b common.Address, fee uint32) poolKey {
 	}
 	return poolKey{a, b, fee}
 }
+
 func (c *Client) pools(ctx context.Context, id int, block infrarpc.Block, keys []poolKey) (map[poolKey]common.Address, error) {
 	d, err := DeploymentFor(id)
 	if err != nil {

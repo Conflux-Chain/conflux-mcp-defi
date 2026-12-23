@@ -16,10 +16,12 @@ func testRequest() Request {
 	d, _ := DeploymentFor(71)
 	return Request{ChainID: 71, In: d.WCFX, Out: d.Candidates[3], ExactIn: true, Fixed: big.NewInt(100)}
 }
+
 func candidateJSON(req Request) string {
 	row := `[{"type":"v3-pool","address":"0x000000000000000000000000000000000000001%d","tokenIn":{"chainId":71,"address":"%s"},"tokenOut":{"chainId":71,"address":"%s"},"fee":"%d","amountIn":"%d","amountOut":"%d"}]`
 	return `{"blockNumber":"1","routeString":"wrong","methodParameters":{"calldata":"0xff"},"route":[` + fmt.Sprintf(row, 1, req.In, req.Out, 500, 35, 65) + "," + fmt.Sprintf(row, 2, req.In, req.Out, 3000, 65, 35) + "]}"
 }
+
 func TestWallFreeXCandidates(t *testing.T) {
 	for _, exactIn := range []bool{true, false} {
 		req := testRequest()
@@ -42,6 +44,7 @@ func TestWallFreeXCandidates(t *testing.T) {
 		}
 	}
 }
+
 func TestWallFreeXRejectCandidate(t *testing.T) {
 	req := testRequest()
 	for _, tc := range [][2]string{{"71,", "1,"}, {"0012", "0011"}, {"500", "333"}, {"v3-pool", "unknown"}, {req.In.Hex(), req.Out.Hex()}, {`"35"`, `"34"`}, {`"35"`, `"0"`}, {`"35"`, strings.Repeat("9", 80)}} {
@@ -51,6 +54,7 @@ func TestWallFreeXRejectCandidate(t *testing.T) {
 		}
 	}
 }
+
 func TestWallFreeXRoutingErrors(t *testing.T) {
 	for _, tc := range []struct {
 		code       int
@@ -73,6 +77,7 @@ func TestWallFreeXRoutingErrors(t *testing.T) {
 		srv.Close()
 	}
 }
+
 func TestWallFreeXRoutingTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer srv.Close()
