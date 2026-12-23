@@ -3,13 +3,15 @@ package pospool
 import (
 	"context"
 	"encoding/json"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
-	"github.com/ethereum/go-ethereum/accounts/abi"
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 	"math/big"
 	"strings"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 func packResults(t *testing.T, results []rpc.Result3) []byte {
@@ -24,6 +26,7 @@ func packResults(t *testing.T, results []rpc.Result3) []byte {
 	}
 	return raw
 }
+
 func number(n int64) []byte { return common.LeftPadBytes(big.NewInt(n).Bytes(), 32) }
 
 func TestPoSRateIsolation(t *testing.T) {

@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
-	"github.com/ethereum/go-ethereum/common"
-	"time"
 )
 
 type PoSService struct {
@@ -22,6 +24,7 @@ type PoolList struct {
 	ChainID int        `json:"chainId"`
 	Pools   []PoolInfo `json:"pools"`
 }
+
 type PoolInfo struct {
 	Pool              string            `json:"pool"`
 	Name              string            `json:"name"`
@@ -32,6 +35,7 @@ type PoolInfo struct {
 	AnnualizedRate    AnnualizedRate    `json:"annualizedRate"`
 	ServiceFeePercent *string           `json:"serviceFeePercent"`
 }
+
 type PoolReceiptToken struct {
 	Address  string `json:"address"`
 	Symbol   string `json:"symbol"`

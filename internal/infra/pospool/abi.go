@@ -1,9 +1,10 @@
 package pospool
 
 import (
+	"math/big"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
-	"math/big"
 )
 
 // Only constant signatures from the pool adapters are encoded here.
@@ -15,6 +16,7 @@ func callData(signature string, args ...[]byte) []byte {
 	}
 	return data
 }
+
 func voteData(signature string, n uint64) []byte {
 	return callData(signature, new(big.Int).SetUint64(n).Bytes())
 }

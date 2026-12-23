@@ -74,10 +74,6 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 		return AssetOverview{}, errors.New("asset source is unavailable")
 	}
 	normalized := common.HexToAddress(address).Hex()
-	snapshot, err := s.pools.OverviewBalances(ctx, chainID, common.HexToAddress(address))
-	if err != nil || !snapshot.valid() {
-		return AssetOverview{}, errors.New("cannot verify complete CFX and PoS balances, retry")
-	}
 	rows, err := s.source.ListAccountTokens(ctx, chainID, normalized)
 	if err != nil {
 		return AssetOverview{}, err
@@ -86,6 +82,11 @@ func (s *AssetService) GetAssetOverview(ctx context.Context, chainID int, addres
 	rows, err = s.enrichMissingInfo(ctx, chainID, rows)
 	if err != nil {
 		return AssetOverview{}, err
+	}
+	// Finish external index lookups before the canonical block check.
+	snapshot, err := s.pools.OverviewBalances(ctx, chainID, common.HexToAddress(address))
+	if err != nil || !snapshot.valid() {
+		return AssetOverview{}, errors.New("cannot verify complete CFX and PoS balances, retry")
 	}
 	whitelist, err := whitelistByAddress(chainID)
 	if err != nil {

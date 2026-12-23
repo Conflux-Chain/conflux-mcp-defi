@@ -1,12 +1,14 @@
 package service
 
 import (
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
-	"github.com/ethereum/go-ethereum/common"
 	"math/big"
 	"strings"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 )
 
 func TestPoSOverlap(t *testing.T) {
@@ -22,6 +24,7 @@ func TestPoSOverlap(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
 func TestPoSPositions(t *testing.T) {
 	pools, _ := pospool.Pools(71)
 	addr := common.HexToAddress("0x5")
@@ -51,6 +54,7 @@ func TestPoSPositions(t *testing.T) {
 		t.Fatal(b, err)
 	}
 }
+
 func TestPoSPoolSelection(t *testing.T) {
 	main, _ := pospool.Pools(1030)
 	test, _ := pospool.Pools(71)

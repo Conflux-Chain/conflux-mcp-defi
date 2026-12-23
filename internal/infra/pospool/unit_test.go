@@ -2,12 +2,14 @@ package pospool
 
 import (
 	"context"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+	"strings"
+	"testing"
+
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
-	"strings"
-	"testing"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 type callFunc func(context.Context, int, string, any, ...any) error

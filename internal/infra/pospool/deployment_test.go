@@ -1,8 +1,9 @@
 package pospool
 
 import (
-	"github.com/ethereum/go-ethereum/common"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
 )
 
 func TestPoolsByNetwork(t *testing.T) {

@@ -1,9 +1,10 @@
 package service
 
 import (
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
 	"math/big"
 	"testing"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
 )
 
 func TestPoSListWithoutRates(t *testing.T) {
@@ -30,6 +31,7 @@ func TestPoSListWithoutRates(t *testing.T) {
 		t.Fatal("Core cannot be selected")
 	}
 }
+
 func TestPoSFees(t *testing.T) {
 	pools, _ := pospool.Pools(1030)
 	es := pospool.Rate{Annual: big.NewInt(734), Share: big.NewInt(10000)}

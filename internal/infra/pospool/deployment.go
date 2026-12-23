@@ -26,6 +26,7 @@ type Pool struct {
 	Decimals              uint8
 	Unit                  *big.Int
 }
+
 type Client struct{ source rpc.Caller }
 
 func NewClient(source rpc.Caller) *Client { return &Client{source: source} }
@@ -68,6 +69,7 @@ func Pools(chainID int) ([]Pool, error) {
 	}
 	return pools, nil
 }
+
 func validatePools(pools []Pool) error {
 	seen := make(map[common.Address]bool)
 	for _, p := range pools {

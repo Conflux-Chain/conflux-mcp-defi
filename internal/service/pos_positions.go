@@ -19,6 +19,7 @@ type Positions struct {
 	BlockHash   string         `json:"blockHash"`
 	Positions   []PoolPosition `json:"positions"`
 }
+
 type PoolPosition struct {
 	Pool             string        `json:"pool"`
 	Name             string        `json:"name"`
@@ -26,15 +27,18 @@ type PoolPosition struct {
 	ClaimableRewards string        `json:"claimableRewards"`
 	Limits           PoolLimits    `json:"limits"`
 }
+
 type PoolPrincipal struct {
 	Staked    string `json:"staked"`
 	Unstaking string `json:"unstaking"`
 	Unlocked  string `json:"unlocked"`
 }
+
 type PoolLimits struct {
 	Unstake           string `json:"unstake"`
 	WithdrawPrincipal string `json:"withdrawPrincipal"`
 }
+
 type PoSBalances struct {
 	Block                      rpc.Block
 	Wallet, Principal, Rewards *big.Int
@@ -90,13 +94,18 @@ func (s *PoSService) GetPoSPoolPositions(ctx context.Context, id int, account co
 		pending.Sub(pending, r.Unlocked)
 		out.Positions = append(out.Positions, PoolPosition{
 			Pool: r.Pool.Address.Hex(), Name: r.Pool.Name,
-			Principal:        PoolPrincipal{Staked: principal(r, r.Available).String(), Unstaking: principal(r, pending).String(), Unlocked: principal(r, r.Unlocked).String()},
+			Principal: PoolPrincipal{
+				Staked:    principal(r, r.Available).String(),
+				Unstaking: principal(r, pending).String(),
+				Unlocked:  principal(r, r.Unlocked).String(),
+			},
 			ClaimableRewards: r.Rewards.String(),
 			Limits:           PoolLimits{Unstake: exit.String(), WithdrawPrincipal: withdraw.String()},
 		})
 	}
 	return out, nil
 }
+
 func principal(r pospool.Row, votes *big.Int) *big.Int { return new(big.Int).Mul(votes, r.Pool.Unit) }
 
 func unstakeVotes(available, matured, reserved *big.Int) *big.Int {

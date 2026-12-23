@@ -3,6 +3,7 @@ package pospool
 import (
 	"context"
 	"math/big"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -20,6 +21,7 @@ func NewCoreClient(url string) (*CoreClient, error) {
 	}
 	return &CoreClient{rpc: c}, nil
 }
+
 func (c *CoreClient) Close() {
 	if c != nil && c.rpc != nil {
 		c.rpc.Close()
@@ -102,16 +104,26 @@ func (c *CoreClient) readBridge(ctx context.Context, epoch hexutil.Uint64, targe
 	if !matches(esp, target) || !matches(core, br.pool) {
 		return CoreRate{}
 	}
-	rate := CoreRate{Share: read(br.upstream, "_userShareRatio(address)", br.address.Bytes())}
+	var rate CoreRate
 	if br.compound {
 		base := read(br.account, "RATIO_BASE()")
-		if base != nil && base.Cmp(big.NewInt(1_000_000_000)) == 0 {
-			rate.Hourly = read(br.account, "poolAPR()")
+		if base == nil || base.Cmp(big.NewInt(1_000_000_000)) != 0 {
+			return CoreRate{}
+		}
+		// Independent indicators must not queue behind a single slow RPC.
+		var group sync.WaitGroup
+		group.Go(func() { rate.Share = read(br.upstream, "_userShareRatio(address)", br.address.Bytes()) })
+		group.Go(func() { rate.Hourly = read(br.account, "poolAPR()") })
+		group.Go(func() {
 			if fee := read(br.account, "poolShareRatio()"); fee != nil {
 				rate.BridgeShare = new(big.Int).Sub(base, fee)
 			}
-		}
-	} else if target == common.HexToAddress("0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437") {
+		})
+		group.Wait()
+		return rate
+	}
+	rate.Share = read(br.upstream, "_userShareRatio(address)", br.address.Bytes())
+	if target == common.HexToAddress("0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437") {
 		// ABC passes all interest through. PHX V1's bridge split is unverified.
 		rate.BridgeShare = big.NewInt(1_000_000_000)
 	}

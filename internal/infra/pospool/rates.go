@@ -2,9 +2,11 @@ package pospool
 
 import (
 	"context"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
-	"github.com/ethereum/go-ethereum/common"
 	"math/big"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 type Rate struct {

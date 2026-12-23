@@ -5,8 +5,9 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 	"github.com/ethereum/go-ethereum/crypto"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 )
 
 func TestPoSTransactionData(t *testing.T) {

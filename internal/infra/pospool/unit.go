@@ -3,8 +3,10 @@ package pospool
 import (
 	"context"
 	"errors"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+
 	"github.com/ethereum/go-ethereum/accounts/abi"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
 // VerifyUnits runs separately from the position reads at the same canonical

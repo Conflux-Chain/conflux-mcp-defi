@@ -22,6 +22,7 @@ type Row struct {
 	Votes, Available, Matured, Unlocked *big.Int
 	Rewards, Governance, Withdrawable   *big.Int
 }
+
 type Snapshot struct {
 	Block  rpc.Block
 	Rows   []Row
@@ -85,6 +86,7 @@ func (c *Client) Snapshot(ctx context.Context, id int, account common.Address, p
 	}
 	return s, nil
 }
+
 func (c *Client) CheckBlock(ctx context.Context, id int, b rpc.Block) error {
 	head, err := rpc.BlockAt(ctx, c.source, id, b.Number)
 	if err != nil || head.Hash != b.Hash {
@@ -92,6 +94,7 @@ func (c *Client) CheckBlock(ctx context.Context, id int, b rpc.Block) error {
 	}
 	return nil
 }
+
 func validResult(r rpc.Result3, words int) bool { return r.Success && len(r.ReturnData) == 32*words }
 
 func decodeRow(p Pool, results []rpc.Result3, mode ReadMode) (Row, error) {
@@ -100,6 +103,10 @@ func decodeRow(p Pool, results []rpc.Result3, mode ReadMode) (Row, error) {
 	}
 	word := func(i int) *big.Int { return new(big.Int).SetBytes(results[0].ReturnData[32*i : 32*(i+1)]) }
 	r := Row{Pool: p, Votes: word(0), Available: word(1), Matured: word(2), Unlocked: word(3), Rewards: new(big.Int).SetBytes(results[1].ReturnData)}
+	// userInterest starts from currentInterest and only adds accrued rewards.
+	if r.Rewards.Cmp(word(5)) < 0 {
+		return Row{}, errors.New("inconsistent PoS rewards")
+	}
 	if r.Matured.Cmp(r.Available) > 0 || new(big.Int).Add(r.Available, r.Unlocked).Cmp(r.Votes) > 0 || new(big.Int).Mul(r.Votes, p.Unit).BitLen() > 256 {
 		return Row{}, errors.New("inconsistent PoS principal")
 	}

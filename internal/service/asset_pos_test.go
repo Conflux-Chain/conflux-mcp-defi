@@ -17,9 +17,11 @@ type fixedPoS struct{ PoSBalances }
 func (f fixedPoS) OverviewBalances(context.Context, int, common.Address) (PoSBalances, error) {
 	return f.PoSBalances, nil
 }
+
 func fixedBalances(wallet, principal, rewards int64) fixedPoS {
 	return fixedPoS{PoSBalances{Block: rpc.Block{Number: 15, Hash: common.HexToHash("0x10"), Timestamp: 22}, Wallet: postest.Drip(wallet), Principal: postest.Drip(principal), Rewards: postest.Drip(rewards)}}
 }
+
 func TestAssetPoSTotal(t *testing.T) {
 	addr := common.HexToAddress("0x5").Hex()
 	native := scan.AccountToken{Type: "native", Amount: postest.Drip(5500).String(), Decimals: 18, PriceInUSDT: "0.5", PriceSource: "test", PriceUpdatedAt: time.Now().UTC().Format(time.RFC3339)}
@@ -47,6 +49,25 @@ func TestAssetPoSTotal(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+type reorgDuringScan struct {
+	fakeAssetSource
+	r *postest.RPC
+}
+
+func (src *reorgDuringScan) ListAccountTokens(context.Context, int, string) ([]scan.AccountToken, error) {
+	src.r.Fault = "reorg"
+	return nil, nil
+}
+
+func TestAssetPoSLateReorg(t *testing.T) {
+	src := &reorgDuringScan{r: &postest.RPC{}}
+	got, err := NewAssetService(src, NewPoSService(src.r, nil)).GetAssetOverview(t.Context(), 71, common.HexToAddress("0x1").Hex())
+	if err == nil || got.TotalQuote != "" {
+		t.Fatal("snapshot became non-canonical during Scan lookup")
+	}
+}
+
 func TestAssetPoSFailure(t *testing.T) {
 	for _, fault := range []string{"timeout", "revert", "empty", "invalid", "unit", "reorg"} {
 		s := NewAssetService(&fakeAssetSource{}, NewPoSService(&postest.RPC{Fault: fault}, nil))

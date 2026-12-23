@@ -4,12 +4,70 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 )
+
+func TestCoreIndependentIndicators(t *testing.T) {
+	p, _ := Pools(1030)
+	target := p[2].Address
+	br := bridges[target]
+	for _, blocked := range []string{"poolAPR()", "_userShareRatio(address)"} {
+		t.Run(blocked, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					ID     int
+					Method string
+					Params []json.RawMessage
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Method != "cfx_call" {
+					t.Error("expected cfx_call")
+					return
+				}
+				var tx map[string]string
+				if err := json.Unmarshal(req.Params[0], &tx); err != nil {
+					t.Error(err)
+					return
+				}
+				sel := tx["data"][:10]
+				if sel == hexutil.Encode(callData(blocked)) {
+					<-r.Context().Done()
+					return
+				}
+				vals := map[string][]byte{
+					"eSpacePoolAddr()": target.Bytes(), "posPoolAddr()": br.pool.Bytes(), "RATIO_BASE()": number(1_000_000_000),
+					"_userShareRatio(address)": number(10000), "poolAPR()": number(10123), "poolShareRatio()": number(100_000_000),
+				}
+				for sig, value := range vals {
+					if sel == hexutil.Encode(callData(sig)) {
+						w.Header().Set("Content-Type", "application/json")
+						_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": common.BytesToHash(value).Hex()})
+						return
+					}
+				}
+				t.Error("unexpected selector", sel)
+			}))
+			defer server.Close()
+			c, err := NewCoreClient(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+			defer cancel()
+			got := c.readBridge(ctx, 7, target, br)
+			if fmt.Sprint(got.BridgeShare) != "900000000" || (blocked == "poolAPR()" && (got.Hourly != nil || fmt.Sprint(got.Share) != "10000")) ||
+				(blocked == "_userShareRatio(address)" && (got.Share != nil || fmt.Sprint(got.Hourly) != "10123")) {
+				t.Fatal(got)
+			}
+		})
+	}
+}
 
 func TestCoreBridgeAssociation(t *testing.T) {
 	for _, mode := range []string{"ok", "chain", "mismatch", "partial"} {

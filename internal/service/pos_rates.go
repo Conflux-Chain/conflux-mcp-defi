@@ -1,8 +1,9 @@
 package service
 
 import (
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
 	"math/big"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
 )
 
 type AnnualizedRate struct {

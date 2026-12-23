@@ -9,15 +9,25 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 	ethrpc "github.com/ethereum/go-ethereum/rpc"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
+type Subcall struct {
+	Target       common.Address
+	AllowFailure bool
+	Value        *big.Int
+	Data         []byte
+}
+
 type RPC struct {
+	Subcalls                              []Subcall
+	PoolRewards                           map[common.Address]*big.Int
 	Calls, Simulations, Items             int
 	Zero, ExtraLock                       bool
 	Fault                                 string
@@ -29,7 +39,9 @@ type RPC struct {
 func Drip(n int64) *big.Int {
 	return new(big.Int).Mul(big.NewInt(n), big.NewInt(1_000_000_000_000_000_000))
 }
+
 func word(n *big.Int) []byte { return common.LeftPadBytes(n.Bytes(), 32) }
+
 func words(ns ...int64) []byte {
 	var raw []byte
 	for _, n := range ns {
@@ -132,9 +144,14 @@ func (r *RPC) aggregate(data []byte) ([]byte, error) {
 	var results []rpc.Result3
 	for i := range n {
 		offset := 68 + int(new(big.Int).SetBytes(data[68+i*32:100+i*32]).Int64())
+		call := Subcall{Target: common.BytesToAddress(data[offset : offset+32]), AllowFailure: data[offset+63] == 1}
 		if sim {
+			call.Value = new(big.Int).SetBytes(data[offset+64 : offset+96])
 			offset += 32
 		}
+		size := int(new(big.Int).SetBytes(data[offset+96 : offset+128]).Int64())
+		call.Data = data[offset+128 : offset+128+size]
+		r.Subcalls = append(r.Subcalls, call)
 		selector := data[offset+128 : offset+132]
 		var item rpc.Result3
 		item.Success = true
@@ -153,6 +170,9 @@ func (r *RPC) aggregate(data []byte) ([]byte, error) {
 				return nil, err
 			}
 			item.ReturnData = buf
+			if v := r.PoolRewards[call.Target]; v != nil && bytes.Equal(selector, crypto.Keccak256([]byte("userInterest(address)"))[:4]) {
+				item.ReturnData = word(v)
+			}
 			switch {
 			case i == 1 && r.Fault == "empty":
 				item.ReturnData = nil
@@ -170,10 +190,14 @@ func (r *RPC) aggregate(data []byte) ([]byte, error) {
 	}
 	return a.Methods["read"].Outputs.Pack(results)
 }
+
 func (r *RPC) read(sel []byte) ([]byte, error) {
 	is := func(s string) bool { return bytes.Equal(sel, crypto.Keccak256([]byte(s))[:4]) }
 	switch {
 	case is("userSummary(address)"):
+		if r.Fault == "contradiction" {
+			return words(9, 5, 3, 3, 0, 500000000000000001), nil
+		}
 		if r.Fault == "invalid" {
 			return words(7, 5, 3, 3, 0, 0), nil
 		}

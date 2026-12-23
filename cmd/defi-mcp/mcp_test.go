@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 )
 
 func schemaFromTool(t *testing.T, raw any) *jsonschema.Schema {
@@ -196,7 +196,7 @@ func (testAssetSource) GetTokenInfos(context.Context, int, []string) ([]scan.Tok
 }
 
 func TestAssetPoSMCP(t *testing.T) {
-	for _, fault := range []string{"", "timeout", "revert", "empty"} {
+	for _, fault := range []string{"", "timeout", "revert", "empty", "contradiction"} {
 		r := &postest.RPC{Fault: fault}
 		pools := service.NewPoSService(r, nil)
 		session, ctx, cleanup := servicesMCPClient(t, newHandlerWithPoS(service.NewAssetService(testAssetSource{}, pools), nil, nil, nil, nil, pools))

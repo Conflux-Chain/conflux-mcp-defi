@@ -5,13 +5,15 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 )
 
 type PoSBalanceSource interface {
 	OverviewBalances(context.Context, int, common.Address) (PoSBalances, error)
 }
+
 type ProtocolAsset struct {
 	AssetOverviewItem
 	Protocol string `json:"protocol"`
@@ -49,7 +51,12 @@ func (r *AssetOverview) addProtocolCFX(row scan.AccountToken, b PoSBalances, now
 		if part.n.Sign() == 0 {
 			continue
 		}
-		item := AssetOverviewItem{BalanceSource: "espace.rpc", Kind: "native", Address: "native", Name: row.Name, Symbol: "CFX", Decimals: 18, RawBalance: part.n.String(), Balance: formatUnits(part.n, 18), QuoteCurrency: "USDT", PriceSource: quoteSource(row), PriceUpdatedAt: row.PriceUpdatedAt}
+		item := AssetOverviewItem{
+			BalanceSource: "espace.rpc", Kind: "native", Address: "native",
+			Name: row.Name, Symbol: "CFX", Decimals: 18,
+			RawBalance: part.n.String(), Balance: formatUnits(part.n, 18),
+			QuoteCurrency: "USDT", PriceSource: quoteSource(row), PriceUpdatedAt: row.PriceUpdatedAt,
+		}
 		r.addValue(&item, row, part.n, now, total)
 		r.ProtocolAssets = append(r.ProtocolAssets, ProtocolAsset{AssetOverviewItem: item, Protocol: "pos_pool", Role: part.role})
 	}
