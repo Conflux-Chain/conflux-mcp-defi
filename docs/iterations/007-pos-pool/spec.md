@@ -1,6 +1,6 @@
 # 007 · PoS Pool 与资产总览
 
-已确认 · [产品需求](../../PRD.md#pos-pool) · [钱包资产与估值](../002-wallet-balance/spec.md) · [安全红线](../../../AGENTS.md#安全红线) · [Design](design.md)
+已确认 · [产品需求](../../PRD.md#pos-pool) · [钱包资产与估值](../002-wallet-balance/spec.md) · [安全红线](../../../AGENTS.md#安全红线) · [Design](design.md) · [Plan](plan.md)
 
 用户可以在指定的 Conflux eSpace 网络查看两类质押池的收益率和服务费。个人质押查询和交易准备仅支持该网络白名单内的普通质押池。
 
