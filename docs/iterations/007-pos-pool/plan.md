@@ -107,11 +107,11 @@ func TestPoSFee(t *testing.T) {
 
 ### 3. 仓位读取和操作上限
 
-- [ ] 新增 `internal/infra/pospool/positions_test.go`、`internal/service/pos_positions_test.go`，扩展 `internal/infra/rpc/block_test.go`。记录请求的区块、目标、调用顺序和次数。模拟重组、单项回退、空数据、票数矛盾及父请求取消。
-- [ ] 运行 `go test -race -count=1 ./internal/infra/rpc ./internal/infra/pospool ./internal/service -run 'Test(Block|PoS)'`，确认缺少指定高度复查和仓位计算。
-- [ ] 扩展 `internal/infra/rpc/block.go` 支持按高度查询和末次哈希复查。新增 `internal/infra/pospool/positions.go`。按[聚合表](design.md#仓位读取与核算)构造两种读取，验证主链、响应数量、各 ABI 字段和每票金额。全网仓位 8 项、单池 4 项、总览 5 项。
-- [ ] 新增 `internal/service/pos_positions.go`。按[个人仓位](design.md#个人仓位)将三阶段票数换算为本金。治理锁定向上取整，池内可支付金额向下取整。个人明细与总览共用本金核算，总览不读取操作上限。
-- [ ] 复跑测试，核对重叠限制、治理锁定多 1 Drip、资金刚好差 1 Drip、超出 64 位的票数、单池选择与全量失败。确认零本金有收益时仍返回仓位，跳过每票金额模拟。提交 `feat: 聚合查询普通池仓位与操作上限`。
+- [x] 新增 `internal/infra/pospool/positions_test.go`、`internal/service/pos_positions_test.go`，扩展 `internal/infra/rpc/block_test.go`。记录请求的区块、目标、调用顺序和次数。模拟重组、单项回退、空数据、票数矛盾及父请求取消。
+- [x] 运行 `go test -race -count=1 ./internal/infra/rpc ./internal/infra/pospool ./internal/service -run 'Test(Block|PoS)'`，确认缺少指定高度复查和仓位计算。
+- [x] 扩展 `internal/infra/rpc/block.go` 支持按高度查询和末次哈希复查。新增 `internal/infra/pospool/positions.go`。按[聚合表](design.md#仓位读取与核算)构造两种读取，验证主链、响应数量、各 ABI 字段和每票金额。全网仓位 8 项、单池 4 项、总览 5 项。
+- [x] 新增 `internal/service/pos_positions.go`。按[个人仓位](design.md#个人仓位)将三阶段票数换算为本金。治理锁定向上取整，池内可支付金额向下取整。个人明细与总览共用本金核算，总览不读取操作上限。
+- [x] 复跑测试，核对重叠限制、治理锁定多 1 Drip、资金刚好差 1 Drip、超出 64 位的票数、单池选择与全量失败。确认零本金有收益时仍返回仓位，跳过每票金额模拟。提交 `feat: 聚合查询普通池仓位与操作上限`。
 
 <details><summary>仓位接口与重叠限制测试</summary>
 

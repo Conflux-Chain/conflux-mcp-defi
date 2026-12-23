@@ -15,12 +15,24 @@ type Block struct {
 }
 
 func LatestBlock(ctx context.Context, source Caller, chainID int) (Block, error) {
+	return readBlock(ctx, source, chainID, "latest")
+}
+
+func BlockAt(ctx context.Context, source Caller, chainID int, number uint64) (Block, error) {
+	b, err := readBlock(ctx, source, chainID, hexutil.EncodeUint64(number))
+	if err != nil || b.Number != number {
+		return Block{}, errors.New("cannot verify block at requested height")
+	}
+	return b, nil
+}
+
+func readBlock(ctx context.Context, source Caller, chainID int, tag string) (Block, error) {
 	var h struct {
 		Number, Timestamp *hexutil.Uint64
 		Hash              common.Hash
 	}
-	if err := source.Call(ctx, chainID, "eth_getBlockByNumber", &h, "latest", false); err != nil || h.Number == nil || h.Timestamp == nil || h.Hash == (common.Hash{}) {
-		return Block{}, errors.New("cannot read latest block")
+	if err := source.Call(ctx, chainID, "eth_getBlockByNumber", &h, tag, false); err != nil || h.Number == nil || h.Timestamp == nil || h.Hash == (common.Hash{}) {
+		return Block{}, errors.New("cannot read block header")
 	}
 	return Block{Number: uint64(*h.Number), Timestamp: uint64(*h.Timestamp), Hash: h.Hash}, nil
 }
