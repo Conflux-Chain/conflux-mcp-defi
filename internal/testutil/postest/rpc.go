@@ -18,9 +18,12 @@ import (
 )
 
 type RPC struct {
-	Calls, Simulations, Items int
-	Zero, ExtraLock           bool
-	Fault                     string
+	Calls, Simulations, Items             int
+	Zero, ExtraLock                       bool
+	Fault                                 string
+	Balance, FinalBalance, Rewards, Funds *big.Int
+	Reads, Requests                       int
+	Estimates                             []map[string]string
 }
 
 func Drip(n int64) *big.Int {
@@ -39,11 +42,44 @@ func (r *RPC) Call(ctx context.Context, id int, m string, out any, args ...any) 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	r.Requests++
 	hash := common.HexToHash("0x11")
 	switch m {
+	case "eth_estimateGas":
+		raw, _ := json.Marshal(args[0])
+		var tx map[string]string
+		if err := json.Unmarshal(raw, &tx); err != nil {
+			return err
+		}
+		r.Estimates = append(r.Estimates, tx)
+		if r.Fault == "estimate" {
+			return fmt.Errorf("private RPC details")
+		}
+		*out.(*string) = "0x5"
+		if r.Fault == "gas" {
+			*out.(*string) = "0x0"
+		}
+	case "eth_gasPrice":
+		*out.(*string) = "0x3"
+		if r.Fault == "price" {
+			*out.(*string) = "0x0"
+		}
+	case "eth_getBalance":
+		v := r.Balance
+		if r.Reads > 0 && r.FinalBalance != nil {
+			v = r.FinalBalance
+		}
+		if v == nil {
+			v = Drip(2500)
+		}
+		*out.(*string) = hexutil.EncodeBig(v)
+		r.Reads++
 	case "eth_chainId":
 		*out.(*hexutil.Uint64) = hexutil.Uint64(id)
 	case "eth_getBlockByNumber":
+		if args[0] == "0xffff6" && r.Fault != "history" {
+			return json.Unmarshal([]byte(`{"number":"0xffff6","timestamp":"0x68fffff1","hash":"`+hash.Hex()+`"}`), out)
+		}
 		if args[0] != "latest" && r.Fault == "reorg" {
 			hash[0] = 1
 		}
@@ -58,7 +94,13 @@ func (r *RPC) Call(ctx context.Context, id int, m string, out any, args ...any) 
 		}
 		msg := args[0].(map[string]string)
 		if !strings.EqualFold(msg["to"], "0xeff0078910f638cd81996cc117bccd3edf2b072f") {
-			return fmt.Errorf("bad target")
+			sel := common.FromHex(msg["data"])
+			if len(sel) < 4 {
+				return fmt.Errorf("bad target")
+			}
+			v, err := r.read(sel[:4])
+			*out.(*hexutil.Bytes) = v
+			return err
 		}
 		if r.Fault == "timeout" {
 			return context.DeadlineExceeded
@@ -139,7 +181,19 @@ func (r *RPC) read(sel []byte) ([]byte, error) {
 			return words(0, 0, 0, 0, 0, 0), nil
 		}
 		return words(9, 5, 3, 3, 0, 0), nil
+	case is("_poolUnlockPeriod()"):
+		if r.Fault == "period" {
+			return nil, fmt.Errorf("period")
+		}
+		return words(10), nil
+	case is("poolAPY()"):
+		return words(734), nil
+	case is("userShareRatio()"):
+		return words(10000), nil
 	case is("userInterest(address)"):
+		if r.Rewards != nil {
+			return word(r.Rewards), nil
+		}
 		return words(500000000000000000), nil
 	case is("userLockInfo(address)"):
 		v := Drip(2000)
@@ -148,6 +202,9 @@ func (r *RPC) read(sel []byte) ([]byte, error) {
 		}
 		return append(word(v), words(99)...), nil
 	case is("withdrawableCfx()"):
+		if r.Funds != nil {
+			return word(r.Funds), nil
+		}
 		return word(new(big.Int).Sub(Drip(3000), big.NewInt(1))), nil
 	case is("getEthBalance(address)"):
 		return word(Drip(500)), nil

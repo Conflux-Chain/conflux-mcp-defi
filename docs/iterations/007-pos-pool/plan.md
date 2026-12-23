@@ -184,12 +184,12 @@ func TestAssetPoSTotal(t *testing.T) {
 
 ### 5. 操作准备与执行结果
 
-- [ ] 新增 `internal/infra/pospool/transaction_test.go` 和 `internal/service/pos_prepare_test.go`。扩展 `internal/service/asset_changes_test.go`、`transaction_status_test.go`。准备可解码的四种调用、模拟余额、Gas、收据和 Trace。
-- [ ] 运行 `go test -count=1 ./internal/infra/pospool ./internal/service -run 'Test(PoS|PreparePoS|AssetChanges|GetTransactionStatus)'`，确认缺少质押交易构造。
-- [ ] 新增 `internal/infra/pospool/transaction.go`，限定[四个合约方法](design.md#交易预览)。核对钱包目标和票数，仅质押附带本金。按[解锁估算](design.md#预计解锁时间)测试实际间隔、历史时间缺失时标明粗估、合约期限缺失时停止。
-- [ ] 新增 `internal/service/pos_prepare.go`。重新读取所选池和账户，按[金额与费用](design.md#金额与网络费检查)计算上限。复用 `estimateFee`、`TransferBalanceCheck`、`WalletRequest`。测试余额刚好够整票、差 1 Drip、退一票重估、Gas 异常和最终余额改变。明确金额不自动减少。
-- [ ] 比对预览与解码值。解除只入队，提取受两项上限约束。领取不传金额，收益由 25 增至 26 CFX 时，以 `TransactionService.GetTransactionStatus` 核实 26。回滚无收付，Trace 缺失保留未知，网络费独立核对。
-- [ ] 复跑测试及 `go test -count=1 ./internal/service`。提交 `feat: 准备普通池四种钱包请求并验证预期收付`。
+- [x] 新增 `internal/infra/pospool/transaction_test.go` 和 `internal/service/pos_prepare_test.go`。扩展 `internal/service/asset_changes_test.go`、`transaction_status_test.go`。准备可解码的四种调用、模拟余额、Gas、收据和 Trace。
+- [x] 运行 `go test -count=1 ./internal/infra/pospool ./internal/service -run 'Test(PoS|PreparePoS|AssetChanges|GetTransactionStatus)'`，确认缺少质押交易构造。
+- [x] 新增 `internal/infra/pospool/transaction.go`，限定[四个合约方法](design.md#交易预览)。核对钱包目标和票数，仅质押附带本金。按[解锁估算](design.md#预计解锁时间)测试实际间隔、历史时间缺失时标明粗估、合约期限缺失时停止。
+- [x] 新增 `internal/service/pos_prepare.go`。重新读取所选池和账户，按[金额与费用](design.md#金额与网络费检查)计算上限。复用 `estimateFee`、`TransferBalanceCheck`、`WalletRequest`。测试余额刚好够整票、差 1 Drip、退一票重估、Gas 异常和最终余额改变。明确金额不自动减少。
+- [x] 比对预览与解码值。解除只入队，提取受两项上限约束。领取不传金额，收益由 25 增至 26 CFX 时，以 `TransactionService.GetTransactionStatus` 核实 26。回滚无收付，Trace 缺失保留未知，网络费独立核对。
+- [x] 复跑测试及 `go test -count=1 ./internal/service`。提交 `feat: 准备普通池四种钱包请求并验证预期收付`。
 
 <details><summary>准备入口和最大质押首轮候选测试</summary>
 

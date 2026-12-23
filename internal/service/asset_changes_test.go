@@ -33,6 +33,15 @@ func transferLog(token, from, to common.Address, amount string) map[string]any {
 	}
 }
 
+func TestAssetChangesPoSPrincipal(t *testing.T) {
+	const value = "0x3635c9adc5dea00000" // 1,000 CFX
+	tx := statusTransaction()
+	tx["value"] = value
+	assertNativeAmount(t, statusRPC(t, statusReceipt("0x1"), tx, []any{rootCall(value, 0)}), "-1000000000000000000000")
+	traces := []any{rootCall("0x0", 1), callTrace([]int{0}, 0, "call", statusTarget, statusSender, value)}
+	assertNativeAmount(t, statusRPC(t, statusReceipt("0x1"), statusTransaction(), traces), "1000000000000000000000")
+}
+
 func TestAssetChangesTokenNetByContract(t *testing.T) {
 	a := common.HexToAddress("0x349298b0e20df67defd6efb8f3170cf4a32722ef")
 	b := common.HexToAddress("0xfbef97434ffd0587e5a1c88efd5f7bdc405ba6fa")

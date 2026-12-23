@@ -32,11 +32,8 @@ func (c *Client) Snapshot(ctx context.Context, id int, account common.Address, p
 	if c == nil || c.source == nil || len(pools) == 0 {
 		return Snapshot{}, errors.New("PoS position source unavailable")
 	}
-	b, err := rpc.LatestBlock(ctx, c.source, id)
+	b, err := c.VerifiedBlock(ctx, id, pools)
 	if err != nil {
-		return Snapshot{}, err
-	}
-	if err = c.Verify(ctx, id, b, pools); err != nil {
 		return Snapshot{}, err
 	}
 	var calls []rpc.Call3
