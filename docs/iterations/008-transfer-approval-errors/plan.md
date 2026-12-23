@@ -58,11 +58,11 @@ func TestEstimateFeePreservesRevert(t *testing.T) {
 
 ### 2. 计算转账和授权差额
 
-- [ ] 在 `internal/service/transfer_test.go`、`approval_test.go`、`transaction_test.go` 补表驱动测试。模拟 Gas 为 3、价格为 2，预留 8 Drip。核对指定转出 100 时余额 90、105、108 分别为本金差 10、费用差 3、成功。全部转出覆盖首次、重估、最终复核的余额小于或等于预留费。
-- [ ] 覆盖 ERC-20 代币不足、代币足够但 CFX 不足、三类授权费用不足及零代币余额。按 ABI 选择器断言授权不查 `balanceOf`，代币不足时不估费。区分无代码、读取失败和无效编码，覆盖超过 64 位的金额。
-- [ ] 运行 `go test -count=1 ./internal/service -run 'Transfer|Approval|Allowance|NativeBalance|EstimateFee'`，确认缺少差额且本金不足仍在估费。
-- [ ] 修改同目录 `transfer.go`、`approval.go`、`transaction.go`，按[检查顺序](design.md#余额检查顺序)共用合约检查与费用差额计算。保留两个 CFX 公开方法。新增 `preparation_error.go`，仅用受控字段生成可公开错误。
-- [ ] 更新旧的余额不足断言，复跑并核对成功交易的金额、ABI 和钱包参数不变。提交 `fix: 提示转账本金和预留网络费的准确差额`。
+- [x] 在 `internal/service/transfer_test.go`、`approval_test.go`、`transaction_test.go` 补表驱动测试。模拟 Gas 为 3、价格为 2，预留 8 Drip。核对指定转出 100 时余额 90、105、108 分别为本金差 10、费用差 3、成功。全部转出覆盖首次、重估、最终复核的余额小于或等于预留费。
+- [x] 覆盖 ERC-20 代币不足、代币足够但 CFX 不足、三类授权费用不足及零代币余额。按 ABI 选择器断言授权不查 `balanceOf`，代币不足时不估费。区分无代码、读取失败和无效编码，覆盖超过 64 位的金额。
+- [x] 运行 `go test -count=1 ./internal/service -run 'Transfer|Approval|Allowance|NativeBalance|EstimateFee'`，确认缺少差额且本金不足仍在估费。
+- [x] 修改同目录 `transfer.go`、`approval.go`、`transaction.go`，按[检查顺序](design.md#余额检查顺序)共用合约检查与费用差额计算。保留两个 CFX 公开方法。新增 `preparation_error.go`，仅用受控字段生成可公开错误。
+- [x] 更新旧的余额不足断言，复跑并核对成功交易的金额、ABI 和钱包参数不变。提交 `fix: 提示转账本金和预留网络费的准确差额`。
 
 <details><summary>差额、公开错误和提前返回测试</summary>
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -59,5 +60,27 @@ func TestNativeBalanceRejectsInvalidQuantity(t *testing.T) {
 	_, err := nativeBalance(context.Background(), source, MainnetChainID, common.HexToAddress("0x1111111111111111111111111111111111111111"))
 	if err == nil || !strings.Contains(err.Error(), "CFX balance is invalid") {
 		t.Fatalf("got %v, want sanitized invalid CFX balance error", err)
+	}
+}
+
+func TestNativeBalanceMalformedIsNotZero(t *testing.T) {
+	for _, raw := range []string{"0x00", "0x+1", "0x1" + strings.Repeat("0", 64)} {
+		balance, err := nativeBalance(t.Context(), &fakeTransferRPC{balance: raw}, 71, common.HexToAddress("0x1"))
+		if err == nil || balance != nil {
+			t.Errorf("accepted malformed balance %q", raw)
+		}
+	}
+}
+
+func TestTransferPublicErrorsDoNotEchoWrappedData(t *testing.T) {
+	err := fmt.Errorf("sensitive: %w", errReadToken)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{{err, "ERC-20 balance"}, {errors.New("sensitive"), "retry"}} {
+		safe := PublicPreparationError(tc.err)
+		if safe == nil || strings.Contains(safe.Error(), "sensitive") || !strings.Contains(safe.Error(), tc.want) {
+			t.Fatal(safe)
+		}
 	}
 }

@@ -12,17 +12,18 @@ import (
 )
 
 type fakeTransferRPC struct {
-	calls          []string
-	balance        string
-	token          string
-	code           string
-	gas            string
-	gasPrice       string
-	err            error
-	args           map[string][]any
-	responses      map[string]json.RawMessage
-	blockResponses map[string]json.RawMessage
-	methodErrors   map[string]error
+	calls               []string
+	balance             string
+	balances, gasValues []string
+	token               string
+	code                string
+	gas                 string
+	gasPrice            string
+	err                 error
+	args                map[string][]any
+	responses           map[string]json.RawMessage
+	blockResponses      map[string]json.RawMessage
+	methodErrors        map[string]error
 }
 
 func (f *fakeTransferRPC) Call(_ context.Context, _ int, method string, result any, args ...any) error {
@@ -51,12 +52,18 @@ func (f *fakeTransferRPC) Call(_ context.Context, _ int, method string, result a
 	switch method {
 	case "eth_getBalance":
 		value = f.balance
+		if len(f.balances) > 0 {
+			value, f.balances = f.balances[0], f.balances[1:]
+		}
 	case "eth_getCode":
 		value = f.code
 	case "eth_call":
 		value = f.token
 	case "eth_estimateGas":
 		value = f.gas
+		if len(f.gasValues) > 0 {
+			value, f.gasValues = f.gasValues[0], f.gasValues[1:]
+		}
 	case "eth_gasPrice":
 		value = f.gasPrice
 	default:
@@ -215,7 +222,7 @@ func TestPrepareERC20TransferRejectsInsufficientTokenBalance(t *testing.T) {
 	token := common.HexToAddress("0x3333333333333333333333333333333333333333")
 
 	_, err := service.PrepareERC20Transfer(context.Background(), MainnetChainID, from, to, token, big.NewInt(1000))
-	if err == nil || !strings.Contains(err.Error(), "insufficient ERC-20 balance") {
+	if err == nil || !strings.Contains(err.Error(), token.Hex()) || !strings.Contains(err.Error(), "1 minimum unit") || strings.Join(source.calls, ",") != "eth_getCode,eth_call" {
 		t.Fatalf("got %v, want insufficient ERC-20 balance", err)
 	}
 }
@@ -265,7 +272,7 @@ func TestPrepareCFXTransferRejectsInsufficientBalance(t *testing.T) {
 	to := common.HexToAddress("0x2222222222222222222222222222222222222222")
 
 	_, err := service.PrepareCFXTransfer(context.Background(), MainnetChainID, from, to, big.NewInt(1000))
-	if err == nil || !strings.Contains(err.Error(), "insufficient CFX balance") {
+	if err == nil || !strings.Contains(err.Error(), "744 Drip") {
 		t.Fatalf("got %v, want insufficient CFX balance", err)
 	}
 }
@@ -298,7 +305,7 @@ func TestPrepareCFXTransferAllRejectsBalanceThatCannotCoverFee(t *testing.T) {
 	to := common.HexToAddress("0x2222222222222222222222222222222222222222")
 
 	_, err := service.PrepareCFXTransferAll(context.Background(), MainnetChainID, from, to)
-	if err == nil || !strings.Contains(err.Error(), "insufficient CFX balance") {
+	if err == nil || !strings.Contains(err.Error(), "400 Drip") {
 		t.Fatalf("got %v, want insufficient CFX balance", err)
 	}
 }
@@ -328,5 +335,73 @@ func TestPrepareCFXTransferRejectsInvalidArgumentsBeforeRPC(t *testing.T) {
 				t.Fatalf("invalid arguments must not call RPC, got %v", source.calls)
 			}
 		})
+	}
+}
+
+func TestTransferCFXShortfalls(t *testing.T) {
+	from, to := common.HexToAddress("0x1"), common.HexToAddress("0x2")
+	for _, tc := range []struct {
+		balance, hint, gap string
+		calls              int
+	}{
+		{"0x5a", "excluding", "10 Drip", 1},
+		{"0x69", "network fee", "3 Drip", 3},
+		{"0x6c", "", "", 3},
+	} {
+		s := &fakeTransferRPC{balance: tc.balance, gas: "0x3", gasPrice: "0x2"}
+		out, err := NewTransferService(s).PrepareCFXTransfer(t.Context(), 1030, from, to, big.NewInt(100))
+		if tc.gap == "" {
+			if err != nil || out.Amount != "100" || out.FeeEstimate.ReservedFee != "8" {
+				t.Fatal(out, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), tc.hint) || !strings.Contains(err.Error(), tc.gap) || out.WalletRequest.Method != "" {
+			t.Errorf("balance %s: %v %v", tc.balance, err, out)
+		}
+		if len(s.calls) != tc.calls || s.calls[0] != "eth_getBalance" {
+			t.Errorf("balance %s: %v", tc.balance, s.calls)
+		}
+	}
+}
+
+func TestTransferAllRechecksFeeBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		balances, gas []string
+		want          string
+	}{
+		{"initial exact", []string{"0x8"}, nil, "no CFX"},
+		{"initial below", []string{"0x5"}, nil, "3 Drip"},
+		{"candidate exact", []string{"0xc"}, []string{"0x3", "0x5"}, "no CFX"},
+		{"candidate below", []string{"0xb"}, []string{"0x3", "0x5"}, "1 Drip"},
+		{"final exact", []string{"0x64", "0x8"}, nil, "no CFX"},
+		{"final below", []string{"0x64", "0x3"}, nil, "5 Drip"},
+		{"final gas change", []string{"0xc", "0xc"}, []string{"0x3", "0x3", "0x5"}, "no CFX"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &fakeTransferRPC{balances: tc.balances, gas: "0x3", gasValues: tc.gas, gasPrice: "0x2"}
+			out, err := NewTransferService(s).PrepareCFXTransferAll(t.Context(), 71, common.HexToAddress("0x1"), common.HexToAddress("0x2"))
+			if err == nil || !strings.Contains(err.Error(), tc.want) || out.WalletRequest.Method != "" {
+				t.Fatal(out, err)
+			}
+		})
+	}
+}
+
+func TestTransferERC20FeeAndContract(t *testing.T) {
+	from, to, token := common.HexToAddress("0x1"), common.HexToAddress("0x2"), common.HexToAddress("0x3")
+	large := new(big.Int).Lsh(big.NewInt(1), 80)
+	for _, tc := range []struct{ code, amount, want string }{
+		{"0x", "1", "no token contract"},
+		{"", "1", "read token contract"},
+		{"0xz", "1", "read token contract"},
+		{"0x60", "1208925819614629174706191", "15 minimum units"},
+		{"0x60", "1", "3 Drip"},
+	} {
+		s := &fakeTransferRPC{code: tc.code, token: common.BigToHash(large).Hex(), balance: "0x5", gas: "0x3", gasPrice: "0x2"}
+		amount, _ := new(big.Int).SetString(tc.amount, 10)
+		out, err := NewTransferService(s).PrepareERC20Transfer(t.Context(), 71, from, to, token, amount)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || out.WalletRequest.Method != "" {
+			t.Errorf("%v: %v", tc, err)
+		}
 	}
 }

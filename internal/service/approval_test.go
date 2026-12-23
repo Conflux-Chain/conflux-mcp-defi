@@ -145,10 +145,8 @@ func TestPrepareERC20ApprovalAllowsZeroWithoutTokenBalance(t *testing.T) {
 	if got.TargetAllowance != "0" || !strings.HasPrefix(got.WalletRequest.Params[0].Data, "0x095ea7b3") || !strings.HasSuffix(got.WalletRequest.Params[0].Data, strings.Repeat("0", 64)) {
 		t.Fatalf("unexpected zero approval: %+v", got)
 	}
-	for _, method := range source.calls {
-		if method == "eth_getTokenBalance" {
-			t.Fatal("approval preparation must not read token balance")
-		}
+	if calls := source.args["eth_call"]; len(calls) != 1 || !strings.HasPrefix(calls[0][0].(evmTransaction).Data, "0xdd62ed3e") {
+		t.Fatal("expected only allowance", calls)
 	}
 }
 
@@ -160,15 +158,6 @@ func TestPrepareERC20ApprovalRejectsMalformedAllowance(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "allowance") || len(got.WalletRequest.Params) != 0 {
 			t.Errorf("malformed allowance returned %d requests, err=%v", len(got.WalletRequest.Params), err)
 		}
-	}
-}
-
-func TestPrepareERC20ApprovalRejectsInsufficientNativeBalance(t *testing.T) {
-	source, owner, token, spender := approvalFixture()
-	source.balance = "0x1"
-	_, err := NewApprovalService(source).PrepareERC20Approval(context.Background(), MainnetChainID, owner, token, spender, big.NewInt(1000))
-	if err == nil || !strings.Contains(err.Error(), "insufficient CFX balance") {
-		t.Fatalf("got %v, want insufficient native balance", err)
 	}
 }
 
@@ -205,7 +194,7 @@ func TestApprovalRejectsMalformedTokenCode(t *testing.T) {
 	source, owner, token, spender := approvalFixture()
 	source.code = "not-bytecode"
 	_, err := NewApprovalService(source).GetERC20Allowance(context.Background(), MainnetChainID, owner, token, spender)
-	if err == nil || !strings.Contains(err.Error(), "cannot read token contract") {
+	if err == nil || !strings.Contains(err.Error(), "read token contract") {
 		t.Fatalf("got %v, want sanitized malformed code error", err)
 	}
 }
@@ -249,5 +238,21 @@ func TestERC20ApprovalEncodingUsesStandardSelector(t *testing.T) {
 	}
 	if !strings.HasPrefix(allowance, "0xdd62ed3e") {
 		t.Fatalf("unexpected allowance selector: %s", allowance)
+	}
+}
+
+func TestApprovalFeeWithoutTokenBalance(t *testing.T) {
+	for _, tc := range []struct{ current, target int64 }{{0, 30}, {42, 100}, {42, 0}} {
+		s, owner, token, spender := approvalFixture()
+		s.allowance = common.BigToHash(big.NewInt(tc.current)).Hex()
+		s.balance = "0x1"
+		out, err := NewApprovalService(s).PrepareERC20Approval(t.Context(), 71, owner, token, spender, big.NewInt(tc.target))
+		if err == nil || !strings.Contains(err.Error(), "143999 Drip") || out.WalletRequest.Method != "" {
+			t.Errorf("%v: %v", tc, err)
+		}
+		calls := s.args["eth_call"]
+		if len(calls) != 1 || !strings.HasPrefix(calls[0][0].(evmTransaction).Data, "0xdd62ed3e") {
+			t.Fatal("expected only allowance", calls)
+		}
 	}
 }

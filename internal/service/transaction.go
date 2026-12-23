@@ -72,7 +72,26 @@ func nativeBalance(
 	if err := source.Call(ctx, chainID, "eth_getBalance", &raw, owner.Hex(), "latest"); err != nil {
 		return nil, errors.New("cannot read CFX balance")
 	}
-	return parseQuantity(raw, "CFX balance")
+	balance, err := hexutil.DecodeBig(raw)
+	if err != nil {
+		return nil, errors.New("CFX balance is invalid")
+	}
+	return balance, nil
+}
+
+func checkTokenContract(ctx context.Context, source infrarpc.Caller, chainID int, token common.Address) error {
+	var code string
+	if err := source.Call(ctx, chainID, "eth_getCode", &code, token.Hex(), "latest"); err != nil {
+		return errReadContract
+	}
+	if code == "0x" {
+		return preparationError("There is no token contract at this address. Check token and chainId.")
+	}
+	bytecode, err := hexutil.Decode(code)
+	if err != nil || len(bytecode) == 0 {
+		return errReadContract
+	}
+	return nil
 }
 
 // ERC-20 balanceOf and allowance return exactly one ABI word, even for zero.
