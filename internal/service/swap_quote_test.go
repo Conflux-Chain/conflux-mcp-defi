@@ -76,10 +76,10 @@ func (r *quoteRPC) service(t *testing.T) *SwapService {
 		t.Fatal(err)
 	}
 	r.calls = nil
-	return NewSwapService(c, r)
+	return NewSwapService(c, nil, r)
 }
 
-func (r *quoteRPC) Call(_ context.Context, id int, method string, result any, args ...any) error {
+func (r *quoteRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
 	r.calls = append(r.calls, method)
 	if r.id != id {
 		return errors.New("unexpected chain")
@@ -89,6 +89,9 @@ func (r *quoteRPC) Call(_ context.Context, id int, method string, result any, ar
 	case "eth_chainId":
 		*result.(*hexutil.Uint64) = hexutil.Uint64(id)
 	case "eth_getCode":
+		if r.fault == "orphan" {
+			return errors.New("orphaned")
+		}
 		*result.(*hexutil.Bytes) = hexutil.Bytes{1}
 	case "eth_getBlockByNumber":
 		data, err := json.Marshal(map[string]any{"number": hexutil.EncodeUint64(r.block), "hash": hash, "timestamp": hexutil.EncodeUint64(r.timestamp)})
@@ -118,6 +121,10 @@ func (r *quoteRPC) Call(_ context.Context, id int, method string, result any, ar
 		case "0xad5c4648":
 			*out = common.LeftPadBytes(r.d.WCFX[:], 32)
 		case "0xd06ca61f", "0x1f00ca74":
+			if r.fault == "timeout" {
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			if r.fault == "rpc" {
 				return errors.New("upstream private details")
 			}
@@ -233,11 +240,15 @@ func TestQuoteSwapCFXAndRPCCost(t *testing.T) {
 				method, quoted = "0x1f00ca74", "223"
 				slices.Reverse(path)
 			}
-			got, err := s.QuoteSwap(t.Context(), req)
+			list, err := s.QuoteSwap(t.Context(), req)
+			if err != nil || len(list.Quotes) != 1 || len(list.Quotes[0].Routes) != 1 {
+				t.Fatal(list, err)
+			}
+			got := list.Quotes[0]
 			q := got.Quote
-			if err != nil || len(r.calls) != cost || got.ChainID != id || q.ChainID != id || q.DEX != "swappi" || q.TokenIn != req.TokenIn || q.TokenOut != req.TokenOut ||
-				q.QuotedAmount != quoted || !slices.Equal(q.Path, path) || !slices.Equal(r.routerPath, path) || r.fixed != fixed || r.routerMethod != method ||
-				q.BlockNumber != fmt.Sprint(r.block) || q.BlockHash != common.BigToHash(new(big.Int).SetUint64(r.block)).Hex() || got.QuotedAt != r.timestamp ||
+			if err != nil || len(r.calls) != cost || list.ChainID != id || q.ChainID != id || q.DEX != "swappi" || q.TokenIn != req.TokenIn || q.TokenOut != req.TokenOut ||
+				q.QuotedAmount != quoted || !slices.Equal(got.Routes[0].Path, path) || !slices.Equal(r.routerPath, path) || r.fixed != fixed || r.routerMethod != method ||
+				got.BlockNumber != fmt.Sprint(r.block) || got.BlockHash != common.BigToHash(new(big.Int).SetUint64(r.block)).Hex() || got.QuotedAt != r.timestamp ||
 				(i == 0 && (q.AmountIn != "100" || q.AmountOut != "")) || (i == 1 && (q.AmountIn != "" || q.AmountOut != "100")) {
 				t.Fatalf("quote=%+v err=%v calls=%v router=%s %s %v", got, err, r.calls, r.routerMethod, r.fixed, r.routerPath)
 			}
@@ -271,8 +282,12 @@ func TestQuoteSwapThreeHopsBestDespiteHighImpact(t *testing.T) {
 			// The theoretical payment is 466/8 and the extra payment is 334/8.
 			theory, difference = "pay 100 versus between 58 and 59 at", "extra payment is between 41 and 42."
 		}
-		got, err := s.QuoteSwap(t.Context(), req)
-		if err != nil || got.Quote.QuotedAmount != want || !slices.Equal(got.Quote.Path, []string{a.Hex(), c.Hex(), d.Hex(), b.Hex()}) ||
+		list, err := s.QuoteSwap(t.Context(), req)
+		if err != nil || len(list.Quotes) != 1 || len(list.Quotes[0].Routes) != 1 {
+			t.Fatal(list, err)
+		}
+		got := list.Quotes[0]
+		if err != nil || got.Quote.QuotedAmount != want || !slices.Equal(got.Routes[0].Path, []string{a.Hex(), c.Hex(), d.Hex(), b.Hex()}) ||
 			got.PriceImpactPercent != "41.7500" || len(got.Warnings) != 3 || got.Warnings[2].Type != "high_price_impact" {
 			t.Fatalf("quote=%+v err=%v", got, err)
 		}
@@ -315,8 +330,12 @@ func TestQuoteSwapTieAndSameSymbol(t *testing.T) {
 			} else {
 				req.AmountOut = big.NewInt(305)
 			}
-			got, err := s.QuoteSwap(t.Context(), req)
-			if err != nil || !slices.Equal(got.Quote.Path, path) || slices.ContainsFunc(got.Warnings, func(w SwapWarning) bool { return w.Type == "unlisted_token" }) {
+			list, err := s.QuoteSwap(t.Context(), req)
+			if err != nil || len(list.Quotes) != 1 || len(list.Quotes[0].Routes) != 1 {
+				t.Fatal(list, err)
+			}
+			got := list.Quotes[0]
+			if err != nil || !slices.Equal(got.Routes[0].Path, path) || slices.ContainsFunc(got.Warnings, func(w SwapWarning) bool { return w.Type == "unlisted_token" }) {
 				t.Fatalf("quote=%+v err=%v", got, err)
 			}
 		}
@@ -344,7 +363,11 @@ func TestQuoteSwapImpactBoundary(t *testing.T) {
 		} else {
 			req.AmountOut = big.NewInt(tc.out)
 		}
-		got, err := s.QuoteSwap(t.Context(), req)
+		list, err := s.QuoteSwap(t.Context(), req)
+		if err != nil || len(list.Quotes) != 1 || len(list.Quotes[0].Routes) != 1 {
+			t.Fatal(list, err)
+		}
+		got := list.Quotes[0]
 		high := slices.ContainsFunc(got.Warnings, func(w SwapWarning) bool { return w.Type == "high_price_impact" })
 		if err != nil || high != tc.high || (tc.reserve == 1149662 && got.PriceImpactPercent != "15.0000") {
 			t.Fatalf("case=%+v quote=%+v err=%v", tc, got, err)
@@ -359,10 +382,14 @@ func TestQuoteSwapImpactBelowOneUnit(t *testing.T) {
 	r.amounts = []int64{1, 1}
 	s := r.service(t)
 	for _, req := range []SwapQuoteRequest{
-		{71, "CFX", b.Hex(), big.NewInt(1), nil},
-		{71, "CFX", b.Hex(), nil, big.NewInt(1)},
+		{71, "CFX", b.Hex(), big.NewInt(1), nil, ""},
+		{71, "CFX", b.Hex(), nil, big.NewInt(1), ""},
 	} {
-		got, err := s.QuoteSwap(t.Context(), req)
+		list, err := s.QuoteSwap(t.Context(), req)
+		if err != nil || len(list.Quotes) != 1 || len(list.Quotes[0].Routes) != 1 {
+			t.Fatal(list, err)
+		}
+		got := list.Quotes[0]
 		// Theoretical receipt 3/2 or payment 2/3. Both differences are positive and under one unit.
 		theory, difference := "receive 1 versus between 1 and 2 at", "shortfall is less than 1."
 		if req.AmountOut != nil {
@@ -420,11 +447,11 @@ func TestQuoteSwapInvalidBeforeRPC(t *testing.T) {
 	token := r.d.Candidates[1].Hex()
 	one := big.NewInt(1)
 	for _, req := range []SwapQuoteRequest{
-		{0, "CFX", token, one, nil}, {1, "CFX", token, one, nil}, {71, "CFX", token, nil, nil}, {71, "CFX", token, one, one},
-		{71, "CFX", token, new(big.Int), nil}, {71, "CFX", token, nil, big.NewInt(-1)},
-		{71, "CFX", token, nil, new(big.Int).Lsh(one, 256)}, {71, "CFX", token, new(big.Int).Lsh(one, 256), nil},
-		{71, token, strings.ToLower(token), one, nil}, {71, "CFX", r.d.WCFX.Hex(), one, nil},
-		{71, "CFX", "USDT", one, nil}, {71, common.Address{}.Hex(), token, one, nil}, {71, token[2:], "CFX", one, nil},
+		{0, "CFX", token, one, nil, ""}, {1, "CFX", token, one, nil, ""}, {71, "CFX", token, nil, nil, ""}, {71, "CFX", token, one, one, ""},
+		{71, "CFX", token, new(big.Int), nil, ""}, {71, "CFX", token, nil, big.NewInt(-1), ""},
+		{71, "CFX", token, nil, new(big.Int).Lsh(one, 256), ""}, {71, "CFX", token, new(big.Int).Lsh(one, 256), nil, ""},
+		{71, token, strings.ToLower(token), one, nil, ""}, {71, "CFX", r.d.WCFX.Hex(), one, nil, ""},
+		{71, "CFX", "USDT", one, nil, ""}, {71, common.Address{}.Hex(), token, one, nil, ""}, {71, token[2:], "CFX", one, nil, ""},
 	} {
 		if _, err := s.QuoteSwap(t.Context(), req); err == nil || len(r.calls) > 0 {
 			t.Fatalf("req=%+v err=%v calls=%v", req, err, r.calls)
@@ -462,7 +489,7 @@ func TestQuoteSwapFailures(t *testing.T) {
 				}
 			}
 			got, err := r.service(t).QuoteSwap(t.Context(), req)
-			if err == nil || !strings.Contains(err.Error(), tc.reason) || strings.Contains(err.Error(), "private") || got.Quote.QuotedAmount != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.reason) || strings.Contains(err.Error(), "private") || len(got.Quotes) != 0 {
 				t.Fatalf("quote=%v err=%v", got, err)
 			}
 		})

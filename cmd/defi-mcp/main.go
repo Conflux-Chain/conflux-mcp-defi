@@ -15,6 +15,7 @@ import (
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/scan"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/swappi"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/mcp"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
 )
@@ -38,14 +39,28 @@ func main() {
 	}
 	defer rpcClient.Close()
 	c := swappi.NewClient(rpcClient)
+	wall := wallfreex.NewClient(rpcClient, nil, config.WallFreeXQuoteURL)
 	// Each network warms independently and retries failed verification within
 	// a minute. Quotes still read fresh reserves and discover missing pairs.
 	const refreshInterval = time.Minute
 	for _, id := range []int{service.MainnetChainID, service.TestnetChainID} {
 		go c.RunRefresh(ctx, id, refreshInterval)
+		go func() {
+			for ctx.Err() == nil {
+				if err := wall.Verify(ctx, id); err == nil {
+					return
+				}
+				log.Printf("WallFreeX deployment check failed for chain %d, will retry", id)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(refreshInterval):
+				}
+			}
+		}()
 	}
 	handler := newHandlerWithServices(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
-		service.NewSwapService(c, rpcClient), service.NewTransactionService(rpcClient))
+		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient))
 	if err := serve(ctx, listener, handler); err != nil {
 		log.Fatal(err)
 	}

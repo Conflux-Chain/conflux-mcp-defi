@@ -86,9 +86,9 @@ func inputErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		var hint string
 		switch call.Params.Name {
 		case quoteSwapTool:
-			hint = "Pass chainId 1030 or 71, tokenIn and tokenOut (CFX or 0x addresses), and exactly one positive decimal string amountIn or amountOut."
+			hint = "Pass chainId 1030 or 71, tokenIn and tokenOut (CFX or 0x addresses), exactly one positive decimal string amountIn or amountOut, and optional dex (swappi, wallfreex or all)."
 		case prepareSwapTool:
-			hint = "Pass only chainId 1030 or 71, a valid from address, the unchanged quote and integer slippageBps from 0 to 5000."
+			hint = "Pass only chainId 1030 or 71, a valid from address, the unchanged quote with quote.dex swappi or wallfreex, and integer slippageBps from 0 to 5000."
 		case transactionStatusTool:
 			hint = "Pass chainId 1030 or 71 and txHash as a 0x-prefixed 32-byte transaction hash."
 		default:

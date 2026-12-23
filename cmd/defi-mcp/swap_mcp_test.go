@@ -56,11 +56,13 @@ const (
 // Simulate one mainnet WCFX/USDT pool. State changes only when the test
 // explicitly advances it, never when the approval is prepared.
 type mcpSwapRPC struct {
-	d        swappi.Deployment
-	batch    abi.Method
-	calls    atomic.Int32
-	approved atomic.Bool
-	fault    string
+	d               swappi.Deployment
+	batch           abi.Method
+	calls           atomic.Int32
+	approved        atomic.Bool
+	approvedSpender atomic.Pointer[common.Address]
+	funds           int64
+	fault           string
 }
 
 func newMCPSwapRPC(t *testing.T) *mcpSwapRPC {
@@ -88,7 +90,7 @@ func (r *mcpSwapRPC) connect(t *testing.T) (*mcp.ClientSession, context.Context,
 	}
 	r.calls.Store(0)
 	return servicesMCPClient(t, newHandlerWithServices(nil, service.NewTransferService(r), service.NewApprovalService(r),
-		service.NewSwapService(c, r), service.NewTransactionService(r)))
+		service.NewSwapService(c, nil, r), service.NewTransactionService(r)))
 }
 
 func (r *mcpSwapRPC) Call(_ context.Context, id int, method string, result any, args ...any) error {
@@ -137,7 +139,7 @@ func (r *mcpSwapRPC) Call(_ context.Context, id int, method string, result any, 
 		case "0x1f00ca74":
 			raw = fmt.Sprintf("0x%064x%064x%064x%064x", 32, 2, 223, 100)
 		case "0x70a08231":
-			raw = fmt.Sprintf("0x%064x", 1000)
+			raw = fmt.Sprintf("0x%064x", max(1000, r.funds))
 			if r.fault == "balance" {
 				raw = fmt.Sprintf("0x%064x", 999)
 			}
@@ -146,8 +148,9 @@ func (r *mcpSwapRPC) Call(_ context.Context, id int, method string, result any, 
 				return errors.New("sensitive allowance error")
 			}
 			raw = fmt.Sprintf("0x%064x", 42)
-			if r.approved.Load() {
-				raw = fmt.Sprintf("0x%064x", 1000)
+			granted := r.approvedSpender.Load()
+			if r.approved.Load() || granted != nil && strings.HasSuffix(tx.Data, fmt.Sprintf("%064x", granted.Big())) {
+				raw = fmt.Sprintf("0x%064x", max(1000, r.funds))
 			}
 		default:
 			return errors.New("unrecognized eth_call")
@@ -226,7 +229,7 @@ func TestSwapAndStatusRPCDeadlines(t *testing.T) {
 		t.Fatal(err)
 	}
 	session, ctx, cleanup := servicesMCPClient(t, newHandlerWithServices(nil, nil, nil,
-		service.NewSwapService(client, rpc), service.NewTransactionService(rpc)))
+		service.NewSwapService(client, nil, rpc), service.NewTransactionService(rpc)))
 	defer cleanup()
 	call := func(name string, args any) map[string]any {
 		t.Helper()
@@ -251,7 +254,7 @@ func TestSwapAndStatusRPCDeadlines(t *testing.T) {
 		return got
 	}
 	quoted := call("quote_swap", map[string]any{"chainId": 1030, "tokenIn": "CFX", "tokenOut": swapUSDT, "amountOut": "100"})
-	call("prepare_swap", map[string]any{"chainId": 1030, "from": swapOwner, "quote": quoted["quote"], "slippageBps": 50})
+	call("prepare_swap", map[string]any{"chainId": 1030, "from": swapOwner, "quote": singleOffer(t, quoted)["quote"], "slippageBps": 50})
 	call("get_transaction_status", map[string]any{"chainId": 71, "txHash": common.HexToHash("0x1").Hex()})
 }
 
@@ -273,7 +276,7 @@ func TestSwapAndStatusToolSchemas(t *testing.T) {
 		name             string
 		required, output []string
 	}{
-		{"quote_swap", []string{"chainId", "tokenIn", "tokenOut"}, []string{"chainId", "quote", "priceImpactPercent", "quotedAt", "warnings"}},
+		{"quote_swap", []string{"chainId", "tokenIn", "tokenOut"}, []string{"chainId", "quotes", "failures"}},
 		{"prepare_swap", []string{"chainId", "from", "quote", "slippageBps"}, []string{"chainId", "quote", "warnings", "status", "approvalArgs", "walletRequest"}},
 		{"get_transaction_status", []string{"chainId", "txHash"}, []string{"chainId", "txHash", "from", "status", "confirmations", "networkFee", "assetChanges", "erc20ChangesUnknownReason"}},
 	} {
@@ -306,6 +309,13 @@ func TestSwapAndStatusToolSchemas(t *testing.T) {
 		}
 		if tc.name != "get_transaction_status" {
 			quote := output.Properties["quote"]
+			if tc.name == "quote_swap" {
+				list := output.Properties["quotes"]
+				if list == nil || list.Items == nil {
+					t.Fatal("quotes schema missing")
+				}
+				quote = list.Items.Properties["quote"]
+			}
 			if quote == nil || len(quote.OneOf) != 2 || !slices.Contains(quote.Required, "chainId") {
 				t.Errorf("%q must describe one fixed amount and its network in the returned quote", tc.name)
 			}
@@ -388,9 +398,34 @@ func TestSwapValidationBeforeRPC(t *testing.T) {
 	args["chainId"] = 1030
 	checkMCPError(t, ctx, session, "quote_swap", args, "amount")
 	q := swapQuoteArgs()
-	q["dex"], q["path"], q["quotedAmount"] = "swappi", []string{swapUSDT, r.d.WCFX.Hex()}, "998"
-	q["blockNumber"], q["blockHash"] = "16", common.HexToHash("0x10").Hex()
+	q["dex"], q["quotedAmount"] = "swappi", "998"
 	prepare := map[string]any{"chainId": 1030, "from": swapOwner, "quote": q, "slippageBps": 50}
+	for _, value := range []any{"", nil, "other", 1} {
+		invalid := swapQuoteArgs()
+		invalid["dex"] = value
+		checkMCPError(t, ctx, session, "quote_swap", invalid, "dex")
+	}
+	for _, value := range []any{"", nil, "other", "all", 0} {
+		invalid := maps.Clone(q)
+		if value == nil {
+			delete(invalid, "dex")
+		} else {
+			invalid["dex"] = value
+		}
+		args := maps.Clone(prepare)
+		args["quote"] = invalid
+		checkMCPError(t, ctx, session, "prepare_swap", args, "dex")
+	}
+	for _, field := range []string{"path", "blockHash", "blockNumber", "routes", "data"} {
+		invalid := maps.Clone(q)
+		invalid[field] = "sensitive"
+		args := maps.Clone(prepare)
+		args["quote"] = invalid
+		checkMCPError(t, ctx, session, "prepare_swap", args, "quote")
+	}
+	duplicate := maps.Clone(prepare)
+	duplicate["dex"] = "swappi"
+	checkMCPError(t, ctx, session, "prepare_swap", duplicate, "dex")
 	for _, field := range []string{"chainId", "slippageBps"} {
 		args := maps.Clone(prepare)
 		delete(args, field)
@@ -427,8 +462,9 @@ func TestSwapApprovalAndRetryOverStreamableHTTP(t *testing.T) {
 	session, ctx, cleanup := r.connect(t)
 	defer cleanup()
 	quoted := callMCPTool(t, ctx, session, "quote_swap", swapQuoteArgs())
-	q := quoted["quote"].(map[string]any)
-	if quoted["chainId"] != json.Number("1030") || q["dex"] != "swappi" || q["quotedAmount"] != "998" || q["amountIn"] != "1000" || len(quoted["warnings"].([]any)) == 0 {
+	offer := singleOffer(t, quoted)
+	q := offer["quote"].(map[string]any)
+	if quoted["chainId"] != json.Number("1030") || q["dex"] != "swappi" || q["quotedAmount"] != "998" || q["amountIn"] != "1000" || len(offer["warnings"].([]any)) == 0 {
 		t.Fatalf("unexpected quote %v", quoted)
 	}
 	args := map[string]any{"chainId": 1030, "from": swapOwner, "quote": q, "slippageBps": 0}
@@ -465,7 +501,7 @@ func TestSwapExactOutputAndErrors(t *testing.T) {
 	defer cleanup()
 	args := map[string]any{"chainId": 1030, "tokenIn": "CFX", "tokenOut": swapUSDT, "amountOut": "100"}
 	quoted := callMCPTool(t, ctx, session, "quote_swap", args)
-	ready := callMCPTool(t, ctx, session, "prepare_swap", map[string]any{"chainId": 1030, "from": swapOwner, "quote": quoted["quote"], "slippageBps": 5000})
+	ready := callMCPTool(t, ctx, session, "prepare_swap", map[string]any{"chainId": 1030, "from": swapOwner, "quote": singleOffer(t, quoted)["quote"], "slippageBps": 5000})
 	if ready["status"] != "ready" || ready["amountIn"] != "223" || ready["amountInMax"] != "334" || ready["walletRequest"] == nil {
 		t.Fatalf("unexpected exact output preview %v", ready)
 	}
@@ -484,7 +520,20 @@ func TestSwapExactOutputAndErrors(t *testing.T) {
 				return
 			}
 			got := callMCPTool(t, ctx, session, "quote_swap", swapQuoteArgs())
-			checkMCPError(t, ctx, session, "prepare_swap", map[string]any{"chainId": 1030, "quote": got["quote"], "slippageBps": 0, "from": swapOwner}, hint)
+			checkMCPError(t, ctx, session, "prepare_swap", map[string]any{"chainId": 1030, "quote": singleOffer(t, got)["quote"], "slippageBps": 0, "from": swapOwner}, hint)
 		})
 	}
+}
+
+func singleOffer(t *testing.T, result map[string]any) map[string]any {
+	t.Helper()
+	offers, ok := result["quotes"].([]any)
+	if !ok || len(offers) != 1 || result["quote"] != nil {
+		t.Fatal(result)
+	}
+	offer := offers[0].(map[string]any)
+	if len(offer["quote"].(map[string]any)) != 6 || len(offer["routes"].([]any)) == 0 || offer["blockHash"] == nil {
+		t.Fatal(offer)
+	}
+	return offer
 }

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -15,10 +13,12 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/swappi"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
 )
 
 type SwapPreparation struct {
-	SwapQuoteResult
+	ChainID int `json:"chainId"`
+	SwapOffer
 	Status            string                `json:"status"`
 	From              string                `json:"from"`
 	SlippageBps       int                   `json:"slippageBps"`
@@ -51,21 +51,30 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 	if from == (common.Address{}) {
 		return SwapPreparation{}, errors.New("from must be a nonzero address")
 	}
-	if quote.ChainID != chainID || quote.DEX != "swappi" {
-		return SwapPreparation{}, errors.New("quote must be from Swappi on the selected chainId")
+	if quote.ChainID != chainID || (quote.DEX != "swappi" && quote.DEX != "wallfreex") {
+		return SwapPreparation{}, errors.New("quote.dex must be swappi or wallfreex on the selected chainId")
 	}
 	if slippageBps < 0 || slippageBps > 5000 {
 		return SwapPreparation{}, errors.New("slippageBps must be between 0 and 5000")
 	}
-	req, prior, err := quote.request(d)
+	router := d.Router
+	if quote.DEX == "wallfreex" {
+		wall, err := wallfreex.DeploymentFor(chainID)
+		if err != nil {
+			return SwapPreparation{}, err
+		}
+		router = wall.Router
+	}
+	req, prior, err := quote.request()
 	if err != nil {
 		return SwapPreparation{}, err
 	}
-	fresh, err := s.QuoteSwap(ctx, req)
+	list, err := s.QuoteSwap(ctx, req)
 	if err != nil {
 		return SwapPreparation{}, err
 	}
-	out := SwapPreparation{SwapQuoteResult: fresh, From: from.Hex(), SlippageBps: slippageBps}
+	fresh := list.Quotes[0]
+	out := SwapPreparation{ChainID: chainID, SwapOffer: fresh, From: from.Hex(), SlippageBps: slippageBps}
 	switch {
 	case slippageBps < 5:
 		out.Warnings = append(out.Warnings, SwapWarning{Type: "low_slippage", Message: "This low slippage tolerance makes the swap more likely to fail."})
@@ -74,7 +83,7 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 	}
 	quoted := swapAmount(fresh.Quote.QuotedAmount)
 	if quoted == nil {
-		return SwapPreparation{}, errors.New("invalid Swappi quote, request a new quote")
+		return SwapPreparation{}, errors.New("invalid swap quote, request a new quote")
 	}
 	if prior.Cmp(quoted) != 0 {
 		out.Status = "quote_updated"
@@ -83,7 +92,14 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 
 	// The quote is unchanged in minimum units. The latest route can still differ.
 	exactIn := req.AmountIn != nil
-	limit, err := swapLimit(quoted, slippageBps, exactIn)
+	amounts := make([]*big.Int, len(fresh.Routes))
+	for i, r := range fresh.Routes {
+		amounts[i] = swapAmount(r.AmountOut)
+		if !exactIn {
+			amounts[i] = swapAmount(r.AmountIn)
+		}
+	}
+	limits, limit, err := swapLimits(amounts, slippageBps, exactIn)
 	if err != nil {
 		return SwapPreparation{}, err
 	}
@@ -93,7 +109,7 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 	}
 	check := &TransferBalanceCheck{}
 	if req.TokenIn != "CFX" {
-		if err := s.checkSwapToken(ctx, from, d.Router, payment, &out, check); err != nil {
+		if err := s.checkSwapToken(ctx, from, router, payment, &out, check); err != nil {
 			return SwapPreparation{}, err
 		}
 		if out.ApprovalArgs != nil {
@@ -104,7 +120,7 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 
 	const lifetime = 1800
 	if fresh.QuotedAt > math.MaxUint64-lifetime {
-		return SwapPreparation{}, errors.New("invalid Swappi deadline")
+		return SwapPreparation{}, errors.New("invalid swap deadline")
 	}
 	out.Deadline = fresh.QuotedAt + lifetime
 	if exactIn {
@@ -114,20 +130,13 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 		out.AmountIn, out.AmountOut = fresh.Quote.QuotedAmount, fixed.String()
 		out.AmountInMax = limit.String()
 	}
-	swap := swappi.RouterSwap{
-		NativeIn: req.TokenIn == "CFX", NativeOut: req.TokenOut == "CFX", ExactIn: exactIn,
-		Fixed: fixed, Limit: limit, Recipient: from, Deadline: out.Deadline,
-	}
-	for _, token := range fresh.Quote.Path {
-		swap.Path = append(swap.Path, common.HexToAddress(token))
-	}
-	data, err := swap.Encode()
+	data, err := encodeSwap(fresh, router, from, out.Deadline, limits)
 	if err != nil {
-		return SwapPreparation{}, errors.New("cannot encode Swappi swap")
+		return SwapPreparation{}, errors.New("cannot encode swap")
 	}
-	tx := evmTransaction{From: from.Hex(), To: d.Router.Hex(), Data: hexutil.Encode(data)}
+	tx := evmTransaction{From: from.Hex(), To: router.Hex(), Data: hexutil.Encode(data)}
 	value := new(big.Int)
-	if swap.NativeIn {
+	if req.TokenIn == "CFX" {
 		value = payment
 		tx.Value = quantityHex(value)
 	}
@@ -139,7 +148,7 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 		return SwapPreparation{}, err
 	}
 	if uint64(time.Now().Unix()) >= out.Deadline {
-		return SwapPreparation{}, errors.New("Swappi transaction expired, prepare the swap again")
+		return SwapPreparation{}, errors.New("Swap transaction expired, prepare the swap again")
 	}
 	out.BalanceCheck = check
 	out.Status = "ready"
@@ -147,9 +156,57 @@ func (s *SwapService) PrepareSwap(ctx context.Context, chainID int, from common.
 	return out, nil
 }
 
-// Validate the returned quote's shape, but never use its path or block for execution.
-func (q SwapQuote) request(d swappi.Deployment) (SwapQuoteRequest, *big.Int, error) {
-	req := SwapQuoteRequest{ChainID: q.ChainID, TokenIn: q.TokenIn, TokenOut: q.TokenOut}
+// Only the fresh server-side offer reaches the encoders. Client input has no routes.
+func encodeSwap(fresh SwapOffer, router, from common.Address, deadline uint64, limits []*big.Int) ([]byte, error) {
+	q := fresh.Quote
+	nativeIn, nativeOut, exactIn := q.TokenIn == "CFX", q.TokenOut == "CFX", q.AmountIn != ""
+	if q.DEX == "swappi" {
+		fixed := swapAmount(q.AmountIn)
+		if !exactIn {
+			fixed = swapAmount(q.AmountOut)
+		}
+		swap := swappi.RouterSwap{NativeIn: nativeIn, NativeOut: nativeOut, ExactIn: exactIn, Fixed: fixed, Limit: limits[0], Recipient: from, Deadline: deadline}
+		for _, token := range fresh.Routes[0].Path {
+			swap.Path = append(swap.Path, common.HexToAddress(token))
+		}
+		return swap.Encode()
+	}
+	swap := wallfreex.RouterSwap{NativeIn: nativeIn, NativeOut: nativeOut, ExactIn: exactIn, Recipient: from, Router: router, Deadline: deadline}
+	for i, r := range fresh.Routes {
+		fixed := swapAmount(r.AmountIn)
+		if !exactIn {
+			fixed = swapAmount(r.AmountOut)
+		}
+		leg := wallfreex.Leg{Fixed: fixed, Limit: limits[i]}
+		for j, fee := range r.Fees {
+			leg.Hops = append(leg.Hops, wallfreex.Hop{In: common.HexToAddress(r.Path[j]), Out: common.HexToAddress(r.Path[j+1]), Pool: common.HexToAddress(r.Pools[j]), Fee: fee})
+		}
+		swap.Legs = append(swap.Legs, leg)
+	}
+	return swap.Encode()
+}
+
+func swapLimits(amounts []*big.Int, bps int, exactIn bool) ([]*big.Int, *big.Int, error) {
+	if len(amounts) == 0 {
+		return nil, nil, errors.New("no swap routes")
+	}
+	sum := new(big.Int)
+	limits := make([]*big.Int, len(amounts))
+	for i, amount := range amounts {
+		limit, err := swapLimit(amount, bps, exactIn)
+		if err != nil {
+			return nil, nil, err
+		}
+		limits[i] = limit
+		if sum.Add(sum, limit).BitLen() > 256 {
+			return nil, nil, errors.New("swap limit exceeds uint256")
+		}
+	}
+	return limits, sum, nil
+}
+
+func (q SwapQuote) request() (SwapQuoteRequest, *big.Int, error) {
+	req := SwapQuoteRequest{ChainID: q.ChainID, DEX: q.DEX, TokenIn: q.TokenIn, TokenOut: q.TokenOut}
 	if (q.AmountIn == "") == (q.AmountOut == "") {
 		return req, nil, errors.New("quote must specify exactly one of amountIn or amountOut")
 	}
@@ -161,29 +218,6 @@ func (q SwapQuote) request(d swappi.Deployment) (SwapQuoteRequest, *big.Int, err
 	quoted := swapAmount(q.QuotedAmount)
 	if req.AmountIn == nil && req.AmountOut == nil || quoted == nil {
 		return req, nil, errors.New("quote amounts must be positive uint256 decimal integers")
-	}
-	var hash common.Hash
-	if _, err := strconv.ParseUint(q.BlockNumber, 10, 64); err != nil || hash.UnmarshalText([]byte(q.BlockHash)) != nil || hash == (common.Hash{}) {
-		return req, nil, errors.New("invalid quote block number or hash")
-	}
-	if len(q.Path) < 2 || len(q.Path) > 4 {
-		return req, nil, errors.New("invalid quote path length")
-	}
-	var path []common.Address
-	for _, token := range q.Path {
-		a := swapToken(token, d.WCFX)
-		if token == "CFX" || a == (common.Address{}) || slices.Contains(path, a) {
-			return req, nil, errors.New("invalid quote path, request a new quote")
-		}
-		path = append(path, a)
-	}
-	if path[0] != swapToken(q.TokenIn, d.WCFX) || path[len(path)-1] != swapToken(q.TokenOut, d.WCFX) {
-		return req, nil, errors.New("quote path must match tokenIn and tokenOut")
-	}
-	for _, mid := range path[1 : len(path)-1] {
-		if !slices.Contains(d.Candidates, mid) {
-			return req, nil, errors.New("invalid quote path for this chainId")
-		}
 	}
 	return req, quoted, nil
 }
@@ -268,10 +302,10 @@ func (s *SwapService) checkSwapFee(ctx context.Context, chainID int, tx evmTrans
 		return nil, err
 	}
 	if price.Sign() <= 0 || price.BitLen() > 256 {
-		return nil, errors.New("invalid Swappi gas price")
+		return nil, errors.New("invalid swap gas price")
 	}
 	if gas.Sign() == 0 || gas.BitLen() > 256 || fee.BitLen() > 256 {
-		return nil, errors.New("invalid Swappi gas estimate")
+		return nil, errors.New("invalid swap gas estimate")
 	}
 	required := new(big.Int).Add(value, fee)
 	if balance.Cmp(required) < 0 {

@@ -6,13 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/wallfreex"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/v3test"
 )
 
 func TestSwapLimit(t *testing.T) {
@@ -62,12 +68,14 @@ type swapAccountRPC struct {
 	cancelAfterEstimate     context.CancelFunc
 }
 
-func (p *swapAccountRPC) Call(_ context.Context, id int, method string, result any, args ...any) error {
+func (p *swapAccountRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
 	if id != p.r.id {
 		return errors.New("unexpected network")
 	}
 	var raw string
 	switch method {
+	case "eth_getBlockByNumber":
+		return p.r.Call(ctx, id, method, result, args...)
 	case "eth_getBalance":
 		if args[0] != p.owner.Hex() || args[1] != "latest" {
 			return errors.New("wrong owner or block")
@@ -151,7 +159,7 @@ func prepareFixture(t *testing.T, id int, nativeIn, nativeOut, exactIn bool) (*S
 		t.Fatal(err)
 	}
 	r.calls = nil
-	return s, p, result.Quote
+	return s, p, result.Quotes[0].Quote
 }
 
 func TestPrepareSwapReady(t *testing.T) {
@@ -184,7 +192,7 @@ func TestPrepareSwapReady(t *testing.T) {
 			if err != nil || got.Status != "ready" || got.ChainID != tc.id || got.From != p.owner.Hex() || got.WalletRequest == nil || got.WalletRequest.Method != "eth_sendTransaction" || len(got.WalletRequest.Params) != 1 || got.ApprovalArgs != nil {
 				t.Fatalf("result=%+v err=%v", got, err)
 			}
-			if got.Quote.BlockNumber != "56" || got.QuotedAt != p.r.timestamp || got.Deadline != p.r.timestamp+1800 || got.AmountIn != "100" || got.AmountOut != "181" || got.AmountOutMin != minOut || got.AmountInMax != maxIn || got.SlippageBps != 100 {
+			if got.BlockNumber != "56" || got.QuotedAt != p.r.timestamp || got.Deadline != p.r.timestamp+1800 || got.AmountIn != "100" || got.AmountOut != "181" || got.AmountOutMin != minOut || got.AmountInMax != maxIn || got.SlippageBps != 100 {
 				t.Fatalf("preview=%+v", got)
 			}
 			if got.BalanceCheck == nil || !got.BalanceCheck.Sufficient || got.BalanceCheck.Required != fmt.Sprint(p.cfx) || got.BalanceCheck.Balance != fmt.Sprint(p.cfx) || got.FeeEstimate == nil || got.FeeEstimate.ReservedFee != "50400" {
@@ -207,7 +215,7 @@ func TestPrepareSwapReady(t *testing.T) {
 				head = 1
 			}
 			word := func(i int) *big.Int { return new(big.Int).SetBytes(data[4+32*i : 4+32*(i+1)]) }
-			if word(head+1).Cmp(p.owner.Big()) != 0 || word(head+2).Uint64() != got.Deadline || word(head+3).Int64() != 2 || word(head+4).Cmp(common.HexToAddress(q.Path[0]).Big()) != 0 || word(head+5).Cmp(common.HexToAddress(q.Path[1]).Big()) != 0 {
+			if word(head+1).Cmp(p.owner.Big()) != 0 || word(head+2).Uint64() != got.Deadline || word(head+3).Int64() != 2 || word(head+4).Cmp(common.HexToAddress(got.Routes[0].Path[0]).Big()) != 0 || word(head+5).Cmp(common.HexToAddress(got.Routes[0].Path[1]).Big()) != 0 {
 				t.Fatalf("wrong recipient, deadline or path: %s", tx.Data)
 			}
 			want := []int64{100, 180}
@@ -287,7 +295,7 @@ func checkSwapStatus(t *testing.T, got SwapPreparation) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if string(fields["chainId"]) != "71" || fields["quote"] == nil || fields["warnings"] == nil || fields["priceImpactPercent"] == nil || fields["quotedAt"] == nil || fields["SwapQuoteResult"] != nil {
+	if string(fields["chainId"]) != "71" || fields["quote"] == nil || fields["warnings"] == nil || fields["priceImpactPercent"] == nil || fields["quotedAt"] == nil || fields["SwapOffer"] != nil {
 		t.Fatalf("unexpected JSON: %s", raw)
 	}
 	for _, key := range []string{"walletRequest", "balanceCheck", "feeEstimate", "deadline", "amountIn", "amountOut", "amountOutMin"} {
@@ -309,7 +317,7 @@ func TestPrepareSwapUsesFreshPath(t *testing.T) {
 	p.r.amounts = []int64{100, 181, 305}
 	q.QuotedAmount = "305"
 	got, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
-	if err != nil || got.Status != "ready" || !slices.Equal(got.Quote.Path, []string{a.Hex(), mid.Hex(), b.Hex()}) {
+	if err != nil || got.Status != "ready" || !slices.Equal(got.Routes[0].Path, []string{a.Hex(), mid.Hex(), b.Hex()}) {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
 	data := hexutil.MustDecode(got.WalletRequest.Params[0].Data)
@@ -447,7 +455,7 @@ func TestPrepareSwapInvalidBeforeRPC(t *testing.T) {
 	s, p, q := prepareFixture(t, 71, true, false, true)
 	for _, change := range []func(*SwapQuote){
 		func(q *SwapQuote) { q.ChainID = 1030 },
-		func(q *SwapQuote) { q.DEX = "other" },
+		func(q *SwapQuote) { q.DEX = "other" }, func(q *SwapQuote) { q.DEX = "" }, func(q *SwapQuote) { q.DEX = "all" },
 		func(q *SwapQuote) { q.AmountIn = "" },
 		func(q *SwapQuote) { q.AmountOut = "1" },
 		func(q *SwapQuote) { q.AmountIn = "+1" },
@@ -457,11 +465,6 @@ func TestPrepareSwapInvalidBeforeRPC(t *testing.T) {
 		func(q *SwapQuote) { q.QuotedAmount = "2e0" },
 		func(q *SwapQuote) { q.TokenIn = "BTC" },
 		func(q *SwapQuote) { q.TokenOut = common.Address{}.Hex() },
-		func(q *SwapQuote) { q.BlockNumber = "-1" },
-		func(q *SwapQuote) { q.BlockHash = "0xabc" },
-		func(q *SwapQuote) { q.Path = nil },
-		func(q *SwapQuote) { q.Path = []string{q.TokenOut, p.r.d.WCFX.Hex()} },
-		func(q *SwapQuote) { q.Path = []string{p.r.d.WCFX.Hex(), "CFX", q.TokenOut} },
 	} {
 		bad := q
 		change(&bad)
@@ -475,6 +478,89 @@ func TestPrepareSwapInvalidBeforeRPC(t *testing.T) {
 	}{{common.Address{}, 0}, {p.owner, -1}, {p.owner, 5001}} {
 		if got, err := s.PrepareSwap(t.Context(), 71, tc.owner, q, tc.bps); err == nil || got.WalletRequest != nil || len(p.r.calls)+len(p.calls) > 0 {
 			t.Fatalf("case=%+v err=%v", tc, err)
+		}
+	}
+}
+
+func TestSwapLimitsByRoute(t *testing.T) {
+	for _, tc := range []struct {
+		exactIn    bool
+		a, b, want int64
+	}{
+		{true, 100, 100, 200},
+		{false, 100, 100, 200},
+		{false, 5170303217666856476, 2768955689132637462, 7978955201333491407},
+	} {
+		_, got, err := swapLimits([]*big.Int{big.NewInt(tc.a), big.NewInt(tc.b)}, 50, tc.exactIn)
+		if err != nil || got.Cmp(big.NewInt(tc.want)) != 0 {
+			t.Fatalf("got=%v err=%v", got, err)
+		}
+	}
+}
+
+func TestSwapLimitsOverflow(t *testing.T) {
+	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+	for _, in := range []bool{true, false} {
+		if _, _, err := swapLimits([]*big.Int{max, big.NewInt(1)}, 0, in); err == nil {
+			t.Fatal("accepted overflow")
+		}
+	}
+}
+
+func TestPrepareSwapWallFreeX(t *testing.T) {
+	for _, exactIn := range []bool{true, false} {
+		for _, native := range []string{"in", "out", "neither"} {
+			s, p, q := prepareFixture(t, 71, native == "in", native == "out", exactIn)
+			vr := v3test.New(t, 71, common.HexToHash("0x37"), p.r)
+			vr.In, vr.Out = swapToken(q.TokenIn, p.r.d.WCFX), swapToken(q.TokenOut, p.r.d.WCFX)
+			var fallback atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if fallback.Load() {
+					w.WriteHeader(429)
+					return
+				}
+				fmt.Fprint(w, vr.Candidate(true))
+			}))
+			defer srv.Close()
+			s.wall = wallfreex.NewClient(vr, nil, srv.URL)
+			if err := s.wall.Verify(t.Context(), 71); err != nil {
+				t.Fatal(err)
+			}
+			p.r.d.Router = vr.D.Router
+			p.cfx, p.balance, p.allowance = 51407, 1007, 1007
+			q.DEX = "wallfreex"
+			if exactIn {
+				q.AmountIn = "1000"
+				q.QuotedAmount = "997"
+			} else {
+				q.AmountOut = "1000"
+				q.QuotedAmount = "1003"
+			}
+			if native != "in" {
+				p.allowance = 0
+				approval, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
+				if err != nil || approval.Status != "approval_required" || approval.WalletRequest != nil || approval.ApprovalArgs.Spender != vr.D.Router.Hex() || approval.ApprovalArgs.Amount != map[bool]string{true: "1000", false: "1007"}[exactIn] {
+					t.Fatal(approval, err)
+				}
+				p.allowance = 1007
+			}
+			ready, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
+			if err != nil || ready.Status != "ready" || ready.WalletRequest == nil || len(ready.Routes) != 2 || ready.Deadline != p.r.timestamp+1800 {
+				t.Fatal(ready, err)
+			}
+			tx := ready.WalletRequest.Params[0]
+			value := ""
+			if native == "in" {
+				value = map[bool]string{true: "0x3e8", false: "0x3ef"}[exactIn]
+			}
+			if tx.To != vr.D.Router.Hex() || tx.Value != value || !strings.HasPrefix(tx.Data, "0xac9650d8") || tx.Data != p.estimate.Data || exactIn && ready.AmountOutMin != "993" || !exactIn && ready.AmountInMax != "1007" {
+				t.Fatal(ready, tx)
+			}
+			fallback.Store(true)
+			changed, err := s.PrepareSwap(t.Context(), 71, p.owner, q, 50)
+			if err != nil || changed.Status != "quote_updated" || changed.WalletRequest != nil || len(changed.Routes) != 1 || !slices.ContainsFunc(changed.Warnings, func(w SwapWarning) bool { return w.Type == "route_fallback" }) {
+				t.Fatal(changed, err)
+			}
 		}
 	}
 }

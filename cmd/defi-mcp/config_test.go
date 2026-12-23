@@ -14,6 +14,7 @@ func TestListenAddress(t *testing.T) {
 	const defaultAddr = "127.0.0.1:8080"
 	for _, line := range []string{
 		"# DEFI_MCP_ADDR=" + defaultAddr,
+		"# DEFI_MCP_WALLFREEX_QUOTE_URL=https://cdnqxybj18.execute-api.ap-southeast-1.amazonaws.com/prod/quote",
 		"# DEFI_MCP_SCAN_MAINNET_URL=https://evmapi.confluxscan.org",
 		"# DEFI_MCP_SCAN_TESTNET_URL=https://evmapi-testnet.confluxscan.org",
 		"# DEFI_MCP_RPC_MAINNET_URL=https://evm.confluxrpc.com",
@@ -128,5 +129,34 @@ func TestUnreadableEnv(t *testing.T) {
 	}
 	if _, err := listenAddress(); err == nil || !strings.Contains(err.Error(), ".env") {
 		t.Fatalf("unreadable .env: %v", err)
+	}
+}
+
+func TestWallFreeXConfig(t *testing.T) {
+	const key = "DEFI_MCP_WALLFREEX_QUOTE_URL"
+	t.Chdir(t.TempDir())
+	t.Setenv(key, "")
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		cfg, err := loadConfig()
+		if err != nil || cfg.WallFreeXQuoteURL != want {
+			t.Fatalf("url=%q err=%v", cfg.WallFreeXQuoteURL, err)
+		}
+	}
+	check("https://cdnqxybj18.execute-api.ap-southeast-1.amazonaws.com/prod/quote")
+	if err := os.WriteFile(".env", []byte(key+"=https://file.example/quote"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("https://file.example/quote")
+	t.Setenv(key, "https://env.example/quote")
+	check("https://env.example/quote")
+	for _, v := range []string{"", "https://user@example.org/quote", "invalid"} {
+		t.Setenv(key, v)
+		if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), key) {
+			t.Fatal(v, err)
+		}
 	}
 }
