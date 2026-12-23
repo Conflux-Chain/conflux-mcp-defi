@@ -218,11 +218,11 @@ func TestPoSStakeBoundary(t *testing.T) {
 
 ### 6. MCP 接入与兼容性
 
-- [ ] 新增 `cmd/defi-mcp/pos_mcp_test.go`，扩展 `mcp_test.go`、`transaction_mcp_test.go`。复用 `servicesMCPClient`、`schemaFromTool`、`callMCPTool` 和 `checkMCPError`，覆盖工具发现、只读标记、输出 Schema、两种结果一致性和错误脱敏。
-- [ ] 运行 `go test -count=1 ./cmd/defi-mcp ./internal/mcp`，确认尚不能发现三个新工具。
-- [ ] 新增 `internal/mcp/pos.go`，修改 `server.go` 和 `cmd/defi-mcp/main.go`，复用任务 4 的服务实例。保留现有测试入口，完整服务注册三个新工具，交易状态工具只注册一次。接入超时和取消。
-- [ ] 按[参数组合](design.md#统一交易准备)同时约束 Schema 和处理函数。拒绝错链、空地址、未知操作、额外 calldata、部分领取、领取时显式传 `null` 和空字符串。检查错误请求的模拟上游调用数为零，错误不含请求原文或钱包请求。
-- [ ] 复跑测试。按[文档规范](../../../AGENTS.md#文档规范)更新 `README.md` 功能表和余额来源说明，链接总览迁移说明，移除已完成的规划项。提交 `feat: 接入 PoS Pool 工具并更新资产总览说明`。
+- [x] 新增 `cmd/defi-mcp/pos_mcp_test.go`，扩展 `mcp_test.go`、`transaction_mcp_test.go`。复用 `servicesMCPClient`、`schemaFromTool`、`callMCPTool` 和 `checkMCPError`，覆盖工具发现、只读标记、输出 Schema、两种结果一致性和错误脱敏。
+- [x] 运行 `go test -count=1 ./cmd/defi-mcp ./internal/mcp`，确认尚不能发现三个新工具。
+- [x] 新增 `internal/mcp/pos.go`，修改 `server.go` 和 `cmd/defi-mcp/main.go`，复用任务 4 的服务实例。保留现有测试入口，完整服务注册三个新工具，交易状态工具只注册一次。接入超时和取消。
+- [x] 按[参数组合](design.md#统一交易准备)同时约束 Schema 和处理函数。拒绝错链、空地址、未知操作、额外 calldata、部分领取、领取时显式传 `null` 和空字符串。检查错误请求的模拟上游调用数为零，错误不含请求原文或钱包请求。
+- [x] 复跑测试。按[文档规范](../../../AGENTS.md#文档规范)更新 `README.md` 功能表和余额来源说明，链接总览迁移说明，移除已完成的规划项。提交 `feat: 接入 PoS Pool 工具并更新资产总览说明`。
 
 <details><summary>注册接口与领取收益参数测试</summary>
 

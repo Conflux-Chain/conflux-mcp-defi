@@ -66,8 +66,8 @@ func main() {
 			}
 		}()
 	}
-	handler := newHandlerWithServices(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
-		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient))
+	handler := newHandlerWithPoS(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
+		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient), pools)
 	if err := serve(ctx, listener, handler); err != nil {
 		log.Fatal(err)
 	}
@@ -90,8 +90,12 @@ func newHandlerWithTransferAndApproval(assetService *service.AssetService, trans
 }
 
 func newHandlerWithServices(assets *service.AssetService, transfers *service.TransferService, approvals *service.ApprovalService, swaps *service.SwapService, transactions *service.TransactionService) http.Handler {
+	return newHandlerWithPoS(assets, transfers, approvals, swaps, transactions, nil)
+}
+
+func newHandlerWithPoS(assets *service.AssetService, transfers *service.TransferService, approvals *service.ApprovalService, swaps *service.SwapService, transactions *service.TransactionService, pools *service.PoSService) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandlerWithServices(assets, transfers, approvals, swaps, transactions), 1<<20))
+	mux.Handle("/mcp", http.MaxBytesHandler(mcp.NewHandlerWithPoS(assets, transfers, approvals, swaps, transactions, pools), 1<<20))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "OK")

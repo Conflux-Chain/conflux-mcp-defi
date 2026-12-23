@@ -195,6 +195,24 @@ func (testAssetSource) GetTokenInfos(context.Context, int, []string) ([]scan.Tok
 	return nil, nil
 }
 
+func TestAssetPoSMCP(t *testing.T) {
+	for _, fault := range []string{"", "timeout", "revert", "empty"} {
+		r := &postest.RPC{Fault: fault}
+		pools := service.NewPoSService(r, nil)
+		session, ctx, cleanup := servicesMCPClient(t, newHandlerWithPoS(service.NewAssetService(testAssetSource{}, pools), nil, nil, nil, nil, pools))
+		defer cleanup()
+		args := map[string]any{"chainId": 71, "address": swapOwner}
+		if fault != "" {
+			checkMCPError(t, ctx, session, "get_asset_overview", args, "PoS")
+			continue
+		}
+		got := callMCPTool(t, ctx, session, "get_asset_overview", args)
+		if got["balanceSource"] != "mixed" || got["walletTotalQuote"] != "0" || len(got["protocolAssets"].([]any)) != 2 || got["valuationStatus"] != "incomplete" {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestAssetOverviewOverStreamableHTTP(t *testing.T) {
 	server := httptest.NewServer(newHandler(service.NewAssetService(testAssetSource{}, service.NewPoSService(&postest.RPC{}, nil))))
 	defer server.Close()
