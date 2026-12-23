@@ -154,12 +154,8 @@ func (s *ApprovalService) adjustmentError(ctx context.Context, chainID int, tx e
 		return feeError(errCannotEstimateGas)
 	}
 	tx.Data = zero
-	var raw string
-	if err := s.source.Call(ctx, chainID, "eth_call", &raw, tx, "latest"); err == nil {
-		value, err := decodeERC20Uint256(raw, "approval result")
-		if err == nil && value.Cmp(big.NewInt(1)) == 0 {
-			return preparationError("The token rejected the change. You may need to revoke the allowance first. Check the token rules before proceeding.")
-		}
+	if err := simulateERC20(ctx, s.source, chainID, tx); err == nil {
+		return preparationError("The token rejected the change. You may need to revoke the allowance first. Check the token rules before proceeding.")
 	}
 	return preparationError("The token rejected the change and the zero-allowance simulation could not be verified. Please retry.")
 }

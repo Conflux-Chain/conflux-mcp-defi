@@ -14,6 +14,42 @@ import (
 	infrarpc "github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 )
 
+func TestSimulateERC20(t *testing.T) {
+	one := fmt.Sprintf("0x%064x", 1)
+	for _, tc := range []struct{ raw, hint string }{
+		{one, ""},
+		{fmt.Sprintf("0x%064x", 0), "returned false"},
+		{fmt.Sprintf("0x%064x", 2), "Cannot verify"},
+		{"0x", "Cannot verify"}, {"0x01", "Cannot verify"},
+		{one + "00", "Cannot verify"}, {one[:65] + "z", "Cannot verify"},
+		{"0x1" + strings.Repeat("0", 62) + "1", "Cannot verify"},
+	} {
+		s := &fakeTransferRPC{}
+		setRPCResponse(t, s, "eth_call", tc.raw)
+		err := simulateERC20(t.Context(), s, 71, evmTransaction{})
+		if (err == nil) != (tc.hint == "") || (err != nil && !strings.Contains(PublicPreparationError(err).Error(), tc.hint)) {
+			t.Errorf("result %q: got %v, want %q", tc.raw, err, tc.hint)
+		}
+	}
+}
+
+func TestSimulateERC20ErrorEvidence(t *testing.T) {
+	revert := &infrarpc.RevertError{Data: []byte{1, 2, 3, 4}}
+	for _, fault := range []error{revert, errors.New("sensitive execution reverted"), context.DeadlineExceeded, context.Canceled} {
+		source := &fakeTransferRPC{methodErrors: map[string]error{"eth_call": fault}}
+		err := simulateERC20(t.Context(), source, 1030, evmTransaction{})
+		if err == nil || errors.Is(err, revert) != (fault == revert) {
+			t.Fatalf("wrong classification of %v: %v", fault, err)
+		}
+		if fault != revert {
+			msg := PublicPreparationError(err).Error()
+			if !strings.Contains(msg, "simulation") || !strings.Contains(msg, "retry") || strings.Contains(msg, "sensitive") {
+				t.Fatal(msg)
+			}
+		}
+	}
+}
+
 func TestEstimateFeeUsesIntegerSafetyMargin(t *testing.T) {
 	source := &fakeTransferRPC{gas: "0x5208", gasPrice: "0x2"}
 	gas, gasPrice, reservedFee, err := estimateFee(context.Background(), source, MainnetChainID, evmTransaction{

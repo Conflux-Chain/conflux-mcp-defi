@@ -29,10 +29,10 @@
 
 ### 1. 区分模拟失败与无法核实
 
-- [ ] 在 `internal/infra/rpc/client_test.go` 将回退证据表覆盖到 `eth_call` 和 `eth_estimateGas`。对照错误码 3 搭配合法数据、`0x`、缺失或非法数据，以及其他错误码、超时和取消。断言错误文本不含节点原文。
-- [ ] 在 `internal/service/transaction_test.go` 覆盖标准布尔编码 1 和 0、非法值 2、空返回、短值、非十六进制和尾随字节。运行 `go test -count=1 ./internal/infra/rpc ./internal/service -run 'Client|SimulateERC20|ApprovalAdjustmentEvidence'`，确认现有客户端丢失模拟回退证据。
-- [ ] 修改 `internal/infra/rpc/client.go`，两种方法共用 `ethclient.RevertErrorData`。在 `internal/service/transaction.go` 复用 `decodeERC20Uint256`，保留 `*infrarpc.RevertError` 供调用方诊断。其他错误使用 `preparation_error.go` 的受控文案。
-- [ ] 在 `internal/service/approval.go` 的撤销探测中复用模拟检查，只有通过才建议可能需撤销。复跑并检查 `go test -count=1 ./internal/service -run 'Swap|PoS'`。提交 `fix: 区分 ERC-20 模拟结果与合约回退`。
+- [x] 在 `internal/infra/rpc/client_test.go` 将回退证据表覆盖到 `eth_call` 和 `eth_estimateGas`。对照错误码 3 搭配合法数据、`0x`、缺失或非法数据，以及其他错误码、超时和取消。断言错误文本不含节点原文。
+- [x] 在 `internal/service/transaction_test.go` 覆盖标准布尔编码 1 和 0、非法值 2、空返回、短值、非十六进制和尾随字节。运行 `go test -count=1 ./internal/infra/rpc ./internal/service -run 'Client|SimulateERC20|ApprovalAdjustmentEvidence'`，确认现有客户端丢失模拟回退证据。
+- [x] 修改 `internal/infra/rpc/client.go`，两种方法共用 `ethclient.RevertErrorData`。在 `internal/service/transaction.go` 复用 `decodeERC20Uint256`，保留 `*infrarpc.RevertError` 供调用方诊断。其他错误使用 `preparation_error.go` 的受控文案。
+- [x] 在 `internal/service/approval.go` 的撤销探测中复用模拟检查，只有通过才建议可能需撤销。复跑并检查 `go test -count=1 ./internal/service -run 'Swap|PoS'`。提交 `fix: 区分 ERC-20 模拟结果与合约回退`。
 
 <details><summary>共用检查与关键断言</summary>
 
