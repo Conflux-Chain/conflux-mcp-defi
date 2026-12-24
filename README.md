@@ -22,16 +22,20 @@
 
 使用 Go 1.25 或更高版本，在仓库根目录执行。
 
-| 场景 | 启动命令 |
+| 场景 | 命令 |
 |---|---|
 | 本地前台运行 | `go run ./cmd/defi-mcp` |
-| Linux 测试服务器后台运行 | [`./scripts/start.sh`](scripts/start.sh) |
+| Linux 首次启动或更新（`git pull --ff-only` 后编译） | [`./scripts/start.sh -u`](scripts/start.sh) |
+| Linux 日常启动或重启（复用 `run/defi-mcp`） | `./scripts/start.sh` |
+| 仅停止服务（先核对 PID） | `kill <PID>` |
 
-**服务器配置**　默认仅监听本机。建议将 [.env.example](.env.example) 复制为 `.env`，取消 `DEFI_MCP_ADDR` 的注释并填入实际内网地址和端口，例如 `DEFI_MCP_ADDR=10.0.0.10:9000`。环境变量优先于 `.env`。
+**服务器配置**　默认仅监听本机。需要内网访问时，可将 [.env.example](.env.example) 复制为 `.env`，设置 `DEFI_MCP_ADDR=10.0.0.10:9000`（替换为实际地址和端口）。环境变量优先于 `.env`。
 
-**停止与更新**　脚本用 `nohup` 后台运行服务，日志追加到 `.run/defi-mcp.log`。更新时按启动提示用 `kill <PID>` 停止旧进程，再运行脚本。进程退出或服务器重启后需手动启动。
+**重启**　脚本会按 `run/defi-mcp.pid` 停止旧进程，再用 `nohup` 后台启动。执行前请确认 PID 属于本服务。若旧进程已退出，先删除残留的 PID 文件。
 
 ### 连接验证
+
+脚本输出 PID 时，服务可能尚未就绪。请核对 `run/defi-mcp.log` 中本次启动的监听地址，并检查服务健康状态。
 
 | 项目 | 说明 |
 |---|---|

@@ -1,21 +1,36 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -eu
 
-cd -- "$(dirname -- "$0")/.."
-umask 077
-mkdir -p .run
-CGO_ENABLED=0 go build -o .run/defi-mcp ./cmd/defi-mcp
+# 切换到项目根目录下
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-log="$PWD/.run/defi-mcp.log"
-# Read the new server's startup line directly. exec keeps $! as its PID.
-if ! read -r -t 10 status < <(exec nohup ./.run/defi-mcp 2>>"$log") ||
-    [[ $status != "Listening on "* ]]; then
-    kill "$!" 2>/dev/null || true
-    printf 'Startup failed. See %s\n' "$log" >&2
-    exit 1
+OUTPUT_DIR="./run"
+BINARY_FILE="$OUTPUT_DIR/defi-mcp"
+LOG_FILE="$OUTPUT_DIR/defi-mcp.log"
+PID_FILE="$OUTPUT_DIR/defi-mcp.pid"
+
+# 可选参数：-u 表示在启动前先拉取最新代码，并重新编译程序。
+if [[ "${1:-}" == "-u" ]]; then
+    echo "📥 更新代码并重新编译程序……"
+    git pull --ff-only
+    echo "🔨 正在编译程序……"
+    go build -o "$BINARY_FILE" ./cmd/defi-mcp
+    echo "✅ 代码更新并重新编译完成。"
 fi
 
-pid=$!
-message="$status (PID $pid)"
-printf '%s\nLog: %s\nStop: kill %s\n' "$message" "$log" "$pid"
-printf '%s\n' "$message" >>"$log" || printf 'Cannot update %s\n' "$log" >&2
+# 停止旧进程（如果存在）
+if [[ -s "$PID_FILE" ]]; then
+    OLD_PID=$(cat "$PID_FILE")
+    kill "$OLD_PID"
+    rm -f "$PID_FILE"
+    sleep 1
+    echo "🛑 已停止旧进程，PID: $OLD_PID"
+fi
+
+# 启动程序并将输出重定向到日志文件
+nohup "$BINARY_FILE" >>"$LOG_FILE" 2>&1 &
+PID=$!
+echo "🚀 程序已经启动，PID: $PID"
+echo "$PID" >"$PID_FILE"
+sleep 1
+tail "$LOG_FILE"

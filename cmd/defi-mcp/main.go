@@ -68,7 +68,6 @@ func main() {
 	}
 	handler := newHandlerWithPoS(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
 		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient), pools)
-	// start.sh reads this single line from stdout. Runtime logs go to stderr.
 	fmt.Println("Listening on", listener.Addr())
 	if err := serve(ctx, listener, handler); err != nil {
 		log.Fatal(err)
