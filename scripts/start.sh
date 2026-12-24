@@ -2,30 +2,20 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
+umask 077
 mkdir -p .run
 CGO_ENABLED=0 go build -o .run/defi-mcp ./cmd/defi-mcp
 
-# Only this process can report a successful bind in its own log. A health
-# check alone could reach an older process on the same port.
-log=$(mktemp "$PWD/.run/defi-mcp.XXXXXXXX.log")
-nohup ./.run/defi-mcp </dev/null >"$log" 2>&1 &
+log="$PWD/.run/defi-mcp.log"
+# Read the new server's startup line directly. exec keeps $! as its PID.
+if ! read -r -t 10 status < <(exec nohup ./.run/defi-mcp 2>>"$log") ||
+    [[ $status != "Listening on "* ]]; then
+    kill "$!" 2>/dev/null || true
+    printf 'Startup failed. See %s\n' "$log" >&2
+    exit 1
+fi
+
 pid=$!
-
-for ((i = 0; i < 100; i++)); do
-    if ! kill -0 "$pid" 2>/dev/null; then
-        printf 'Startup failed. See %s\n' "$log" >&2
-        exit 1
-    fi
-    while read -r _ _ message; do
-        if [[ $message == 'listening on '* ]]; then
-            printf 'Listening on %s (PID %s)\n' "${message#listening on }" "$pid"
-            printf 'Log: %s\nStop: kill %s\n' "$log" "$pid"
-            exit 0
-        fi
-    done <"$log"
-    sleep 0.1
-done
-
-kill "$pid" 2>/dev/null || true
-printf 'Startup timed out. See %s\n' "$log" >&2
-exit 1
+message="$status (PID $pid)"
+printf '%s\nLog: %s\nStop: kill %s\n' "$message" "$log" "$pid"
+printf '%s\n' "$message" >>"$log" || printf 'Cannot update %s\n' "$log" >&2

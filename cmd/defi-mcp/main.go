@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -67,8 +68,8 @@ func main() {
 	}
 	handler := newHandlerWithPoS(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
 		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient), pools)
-	// scripts/start.sh waits for this message after initialization and a successful bind.
-	log.Printf("listening on %s", listener.Addr())
+	// start.sh reads this single line from stdout. Runtime logs go to stderr.
+	fmt.Println("Listening on", listener.Addr())
 	if err := serve(ctx, listener, handler); err != nil {
 		log.Fatal(err)
 	}

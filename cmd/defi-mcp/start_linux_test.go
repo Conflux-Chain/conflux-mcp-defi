@@ -61,11 +61,11 @@ func TestStartScript(t *testing.T) {
 		}
 		return string(out)
 	}
-	logPath := regexp.MustCompile(regexp.QuoteMeta(dir) + `/\.run/[^/\n]+\.log`)
+	logPath := filepath.Join(dir, ".run", "defi-mcp.log")
 	checkLog := func(out, want string) {
 		t.Helper()
-		data, err := os.ReadFile(logPath.FindString(out))
-		if err != nil || !strings.Contains(string(data), want) {
+		data, err := os.ReadFile(logPath)
+		if err != nil || !strings.Contains(out, logPath) || !strings.Contains(string(data), want) {
 			t.Fatalf("expected %q in reported log: %s\n%s\n%v", want, out, data, err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestStartScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = process.Signal(syscall.SIGTERM) })
-		checkLog(out, "listening on "+addr)
+		checkLog(out, "Listening on "+addr+" (PID "+match[1]+")")
 		if !strings.Contains(out, addr) {
 			t.Fatalf("missing address: %s", out)
 		}
@@ -116,7 +116,9 @@ func TestStartScript(t *testing.T) {
 	}
 	health()
 	// A healthy old process must not hide a bind failure.
-	checkLog(run(false, override), "cannot listen on DEFI_MCP_ADDR")
+	duplicate := run(false, override)
+	checkLog(duplicate, "cannot listen on DEFI_MCP_ADDR")
+	checkLog(duplicate, "Listening on "+addr) // Preserve the original service log.
 	health()
 	if err := first.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
