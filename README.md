@@ -18,24 +18,30 @@
 
 `quote_swap` 省略 `dex` 时仍查 Swappi。将选中的 `quotes[i].quote` 传给 `prepare_swap`，详见[报价回传与复核](docs/iterations/006-wallfreex-swap/design.md#报价回传与复核)。
 
-## 本地运行
+## 快速启动
 
-使用 Go 1.25 或更高版本，在仓库根目录启动服务。
+使用 Go 1.25 或更高版本，在仓库根目录执行。
 
-```sh
-go run ./cmd/defi-mcp
-```
+| 场景 | 启动命令 |
+|---|---|
+| 本地前台运行 | `go run ./cmd/defi-mcp` |
+| Linux 测试服务器后台运行 | [`./scripts/start.sh`](scripts/start.sh) |
+
+**服务器配置**　默认仅监听本机。建议将 [.env.example](.env.example) 复制为 `.env`，取消 `DEFI_MCP_ADDR` 的注释并填入实际内网地址和端口，例如 `DEFI_MCP_ADDR=10.0.0.10:9000`。环境变量优先于 `.env`。
+
+**停止与更新**　脚本编译后用 `nohup` 启动，输出监听地址、PID 和日志路径。更新时用 `kill <PID>` 停止旧进程，再运行脚本。进程退出或服务器重启后需手动启动。
+
+### 连接验证
 
 | 项目 | 说明 |
 |---|---|
 | 传输协议 | Streamable HTTP |
-| MCP 默认地址 | `http://127.0.0.1:8080/mcp` |
+| MCP 地址 | 默认 `http://127.0.0.1:8080/mcp`，按实际监听地址替换主机和端口 |
 | 健康检查 | `GET /health` 返回 `200 OK`，正文为 `OK` |
-| 配置 | 环境变量优先于工作目录下的 `.env`，默认值见 [.env.example](.env.example) |
 
 连接后，在 MCP 客户端用 `{"chainId":1030}` 调用 `list_whitelisted_tokens`，应返回主网代币白名单。其他工具及参数可在客户端查看。
 
-服务默认仅监听本机，公开部署前请配置 HTTPS 和访问控制。
+仅在受控内网中开放测试服务。公开部署前请配置 HTTPS 和访问控制。
 
 ## 测试
 
