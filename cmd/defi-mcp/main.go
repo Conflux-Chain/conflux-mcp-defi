@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -27,11 +28,19 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	listener, err := net.Listen("tcp", config.ListenAddress)
 	if err != nil {
-		log.Fatalf("cannot listen on DEFI_MCP_ADDR: %v", err)
+		// Address lookup errors can echo the raw configuration value.
+		var cause *os.SyscallError
+		if errors.As(err, &cause) {
+			log.Fatalf("cannot listen on DEFI_MCP_ADDR: %v", cause)
+		}
+		log.Fatal("cannot listen on DEFI_MCP_ADDR: invalid or unresolved address")
 	}
 	rpcClient, err := infrarpc.NewClient(config.RPCMainnetURL, config.RPCTestnetURL, nil)
 	if err != nil {
@@ -57,7 +66,6 @@ func main() {
 				if err := wall.Verify(ctx, id); err == nil {
 					return
 				}
-				log.Printf("WallFreeX deployment check failed for chain %d, will retry", id)
 				select {
 				case <-ctx.Done():
 					return
@@ -68,10 +76,24 @@ func main() {
 	}
 	handler := newHandlerWithPoS(assetService, service.NewTransferService(rpcClient), service.NewApprovalService(rpcClient),
 		service.NewSwapService(c, wall, rpcClient), service.NewTransactionService(rpcClient), pools)
-	fmt.Println("Listening on", listener.Addr())
-	if err := serve(ctx, listener, handler); err != nil {
+	if err := serve(listener, handler, signals, cancel); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func buildVersion(info *debug.BuildInfo) string {
+	if info == nil {
+		return "dev"
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "vcs.revision" && setting.Value != "" {
+			return setting.Value
+		}
+	}
+	return "dev"
 }
 
 func newHandler(assetServices ...*service.AssetService) http.Handler {
@@ -108,7 +130,7 @@ func handlerForServices(assetService *service.AssetService, transferService *ser
 	return newHandlerWithTransfer(assetService, transferService)
 }
 
-func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
+func serve(listener net.Listener, handler http.Handler, signals <-chan os.Signal, stopRefresh context.CancelFunc) error {
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -116,21 +138,30 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	info, _ := debug.ReadBuildInfo()
+	log.Printf("Listening on %s version=%s", listener.Addr(), buildVersion(info))
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {
 	case err := <-done:
-		return err
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdown); err != nil {
-			_ = server.Close()
-			return err
+		return fmt.Errorf("HTTP server failed: %w", err)
+	case sig := <-signals:
+		if sig == os.Interrupt {
+			log.Print("Stopping server: received SIGINT")
+		} else {
+			log.Print("Stopping server: received SIGTERM")
 		}
-		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
 	}
+	stopRefresh()
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdown); err != nil {
+		_ = server.Close()
+		return fmt.Errorf("server shutdown failed: %w", err)
+	}
+	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("HTTP server failed: %w", err)
+	}
+	log.Print("Server stopped normally")
+	return nil
 }

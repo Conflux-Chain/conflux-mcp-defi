@@ -86,7 +86,7 @@ func TestStartScript(t *testing.T) {
 		return pid
 	}
 	var previousLog string
-	checkLog := func(want string) {
+	checkLog := func(want string) string {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(runDir, "defi-mcp.log"))
 		added, ok := strings.CutPrefix(string(data), previousLog)
@@ -94,6 +94,7 @@ func TestStartScript(t *testing.T) {
 			t.Fatalf("expected appended log %q: %v\n%s", want, err, data)
 		}
 		previousLog = string(data)
+		return added
 	}
 	start := func(update bool, overrides ...string) *os.Process {
 		t.Helper()
@@ -111,7 +112,14 @@ func TestStartScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = process.Signal(syscall.SIGTERM) })
-		checkLog("Listening on " + addr)
+		restart := previousLog != ""
+		added := checkLog("Listening on " + addr + " version=")
+		if restart && (!strings.Contains(added, "SIGTERM") || !strings.Contains(added, "stopped normally")) {
+			t.Fatalf("missing shutdown logs on restart: %s", added)
+		}
+		if strings.Contains(added, "WallFreeX") {
+			t.Fatalf("unexpected deployment check log: %s", added)
+		}
 		if !strings.Contains(out, "PID: "+strconv.Itoa(pid)) || !strings.Contains(out, addr) {
 			t.Fatalf("missing PID or address: %s", out)
 		}
@@ -181,12 +189,15 @@ func TestStartScript(t *testing.T) {
 	for _, tc := range []struct{ address, want string }{
 		{addr, "cannot listen on DEFI_MCP_ADDR"},
 		{"invalid", "DEFI_MCP_ADDR must be"},
+		{"bad/secret-value:37001", "cannot listen on DEFI_MCP_ADDR"},
 	} {
 		if err := os.Remove(pidFile); err != nil {
 			t.Fatal(err)
 		}
 		run(false, "DEFI_MCP_ADDR="+tc.address)
-		checkLog(tc.want)
+		if added := checkLog(tc.want); strings.Contains(added, "secret-value") {
+			t.Fatalf("invalid configuration echoed in log: %s", added)
+		}
 	}
 	if err := updated.Signal(syscall.Signal(0)); err != nil {
 		t.Fatal(err)
