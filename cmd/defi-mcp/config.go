@@ -26,7 +26,7 @@ func loadConfig() (serverConfig, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return serverConfig{}, errors.New("cannot read or parse .env")
 	}
-	addr, err := configValue(file, "DEFI_MCP_ADDR", "127.0.0.1:8080")
+	addr, err := configValue(file, "DEFI_MCP_ADDR", "127.0.0.1:37001")
 	if err != nil {
 		return serverConfig{}, err
 	}

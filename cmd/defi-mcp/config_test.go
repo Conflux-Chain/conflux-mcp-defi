@@ -11,7 +11,7 @@ func TestListenAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const defaultAddr = "127.0.0.1:8080"
+	const defaultAddr = "127.0.0.1:37001"
 	for _, line := range []string{
 		"# DEFI_MCP_ADDR=" + defaultAddr,
 		"# DEFI_MCP_WALLFREEX_QUOTE_URL=https://cdnqxybj18.execute-api.ap-southeast-1.amazonaws.com/prod/quote",

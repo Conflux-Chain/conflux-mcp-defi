@@ -18,7 +18,7 @@ MCP 输出直接复用 Service 层的 `Token` 结构体，通过 JSON 标签映�
 
 ## 配置管理
 
-遵循 [Go 服务配置管理](../../standards/go-configuration.md)。本轮仅开放监听地址 `DEFI_MCP_ADDR`，默认 `127.0.0.1:8080`。
+遵循 [Go 服务配置管理](../../standards/go-configuration.md)。本轮仅开放监听地址 `DEFI_MCP_ADDR`，当前默认值见 [.env.example](../../../.env.example)。
 
 ## HTTP 服务
 
