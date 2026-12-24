@@ -53,4 +53,5 @@ go run ./cmd/defi-mcp
 - [技术架构](docs/architecture.md)
 - [工程规范](docs/standards/README.md)
 - [迭代索引](docs/iterations/README.md)
+- [项目待办](https://github.com/Conflux-Chain/conflux-mcp-defi/issues)
 - [AI 开发约定](AGENTS.md)

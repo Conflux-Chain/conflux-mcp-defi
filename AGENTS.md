@@ -10,6 +10,7 @@
 
 ## 开发约定
 
+- **任务跟踪** 用 [GitHub Issues](https://github.com/Conflux-Chain/conflux-mcp-defi/issues) 统一跟踪项目待办、优先级、进度和遗留问题，不另建项目待办表。任务进入迭代时，在原 Issue 中链接 Spec。
 - **迭代开发** 先读 [PRD](docs/PRD.md)，按[迭代流程](docs/standards/workflow.md)逐阶段推进，在已确认的 Spec 范围内开发。
 - **阶段确认** 需用户确认的阶段，确认后方可进入下一阶段。每次确认仅对当前阶段有效。
 - **独立变更** 用户确认 Issue 中的问题或需求、方案及验收标准后再开发。合并前由用户评审 PR 和验证结果。
