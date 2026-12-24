@@ -56,10 +56,18 @@ func TestStartScript(t *testing.T) {
 		cmd.Env = append(env, overrides...)
 		cmd.WaitDelay = 5 * time.Second
 		out, err := cmd.CombinedOutput()
-		if (err == nil) != success || (!success && len(out) == 0) {
+		if (err == nil) != success {
 			t.Fatalf("start.sh %v: %v\n%s", overrides, err, out)
 		}
 		return string(out)
+	}
+	logPath := regexp.MustCompile(regexp.QuoteMeta(dir) + `/\.run/[^/\n]+\.log`)
+	checkLog := func(out, want string) {
+		t.Helper()
+		data, err := os.ReadFile(logPath.FindString(out))
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Fatalf("expected %q in reported log: %s\n%s\n%v", want, out, data, err)
+		}
 	}
 	start := func(overrides ...string) *os.Process {
 		t.Helper()
@@ -81,8 +89,9 @@ func TestStartScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = process.Signal(syscall.SIGTERM) })
-		if !strings.Contains(out, addr) || !strings.Contains(out, ".log") {
-			t.Fatalf("missing address or log: %s", out)
+		checkLog(out, "listening on "+addr)
+		if !strings.Contains(out, addr) {
+			t.Fatalf("missing address: %s", out)
 		}
 		return process
 	}
@@ -106,7 +115,8 @@ func TestStartScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	health()
-	run(false, override) // A healthy old process must not hide a bind failure.
+	// A healthy old process must not hide a bind failure.
+	checkLog(run(false, override), "cannot listen on DEFI_MCP_ADDR")
 	health()
 	if err := first.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -115,8 +125,10 @@ func TestStartScript(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(override+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	run(false, "DEFI_MCP_ADDR=invalid")
-	run(false, "GOFLAGS=-invalid-build-flag")
+	checkLog(run(false, "DEFI_MCP_ADDR=invalid"), "DEFI_MCP_ADDR must be")
+	if out := run(false, "GOFLAGS=-invalid-build-flag"); !strings.Contains(out, "invalid-build-flag") {
+		t.Fatalf("build error not reported: %s", out)
+	}
 	start()
 	health()
 
