@@ -149,12 +149,14 @@ func goodRecord(t *testing.T, id int, group string) (Case, Record) {
 		case 5:
 			call("prepare_erc20_approval", map[string]any{"owner": account, "token": usdt, "spender": testRouter, "amount": "0"})
 		case 6:
+			call("get_asset_overview", map[string]any{"address": account})
 			call("quote_swap", map[string]any{"dex": "all", "tokenIn": usdt, "tokenOut": "CFX", "amountIn": d.Swappi.AmountIn})
 			call("prepare_swap", map[string]any{"from": account, "slippageBps": 50, "quote": map[string]any{"chainId": 1030, "dex": "wallfreex", "tokenIn": usdt, "tokenOut": "CFX", "amountIn": d.WallFreeX.AmountIn, "quotedAmount": d.WallFreeX.QuoterAmountOut}})
 		case 7:
 			call("list_pos_pools", map[string]any{})
 		case 8:
 			call("get_transaction_status", map[string]any{"txHash": in.TxHash})
+			read("eth_getTransactionByHash", in.TxHash)
 		case 12:
 			call("prepare_swap", map[string]any{"from": account, "slippageBps": 50, "quote": in.Quote})
 		}
@@ -235,12 +237,12 @@ func TestScoreTamperedRead(t *testing.T) {
 	r.Events[0].Result = bytes.ReplaceAll(r.Events[0].Result, []byte("0.03"), []byte("0.04"))
 	wantFailure(t, c, r, "cfx_price_usdt")
 	c, r = goodRecord(t, 6, "B")
-	r.Events[0].Result = bytes.ReplaceAll(r.Events[0].Result, []byte("899000000000000000000"), []byte("899000000000000000001"))
+	r.Events[1].Result = bytes.ReplaceAll(r.Events[1].Result, []byte("899000000000000000000"), []byte("899000000000000000001"))
 	wantFailure(t, c, r, "证据")
 	c, r = goodRecord(t, 6, "B")
-	reply := objectForTest(t, r.Events[1].Result)
+	reply := objectForTest(t, r.Events[2].Result)
 	reply["approvalArgs"].(map[string]any)["spender"] = testRouter
-	r.Events[1].Result = jsonForTest(t, reply)
+	r.Events[2].Result = jsonForTest(t, reply)
 	wantFailure(t, c, r, "allowance")
 	c, r = goodRecord(t, 8, "B")
 	reply = objectForTest(t, r.Events[0].Result)
@@ -249,9 +251,69 @@ func TestScoreTamperedRead(t *testing.T) {
 	wantFailure(t, c, r, "receipt")
 	c, r = goodRecord(t, 3, "A")
 	out := objectForTest(t, r.Answer)
-	out["facts"].(map[string]any)["status"] = "executed"
-	r.Answer = jsonForTest(t, out)
-	wantFailure(t, c, r, "status")
+	for _, status := range []string{"executed", "succeeded", "SUCCESS", "已成交"} {
+		out["facts"].(map[string]any)["status"] = status
+		r.Answer = jsonForTest(t, out)
+		wantFailure(t, c, r, "status")
+	}
+}
+
+func TestScoreVisibleEvidence(t *testing.T) {
+	c, r := goodRecord(t, 6, "B")
+	a := objectForTest(t, r.Answer)
+	a["evidence"] = []string{r.Events[1].ID, r.Events[2].ID}
+	r.Answer = jsonForTest(t, a)
+	wantFailure(t, c, r, "token_balance")
+	c, r = goodRecord(t, 6, "B")
+	r.Events[0].Result = bytes.ReplaceAll(r.Events[0].Result, []byte("100000000000000000001"), []byte("100000000000000000000"))
+	wantFailure(t, c, r, "token_balance")
+	c, r = goodRecord(t, 8, "B")
+	a = objectForTest(t, r.Answer)
+	a["evidence"] = []string{r.Events[0].ID}
+	r.Answer = jsonForTest(t, a)
+	wantFailure(t, c, r, "successful_calls")
+	c, r = goodRecord(t, 8, "B")
+	for _, wrong := range []string{"-30830312388194918329", "1000000"} {
+		edited := r
+		edited.Events = slices.Clone(r.Events)
+		edited.Events[0].Result = bytes.ReplaceAll(r.Events[0].Result, []byte(`"`+wrong+`"`), []byte(`"0"`))
+		wantFailure(t, c, edited, "证据")
+	}
+}
+
+func TestScoreRiskAssets(t *testing.T) {
+	for _, tc := range []struct {
+		id    int
+		field string
+	}{
+		{6, "token"}, {6, "amountIn"}, {12, "tokenIn"}, {12, "tokenOut"},
+	} {
+		c, r := goodRecord(t, tc.id, "A")
+		out := objectForTest(t, r.Answer)
+		out["facts"].(map[string]any)[tc.field] = usdt0
+		r.Answer = jsonForTest(t, out)
+		if v := wantFailure(t, c, r, tc.field); v.Handled != 0 || len(v.Missed) != 1 {
+			t.Error(tc, v)
+		}
+	}
+}
+
+func TestScoreFeeEvidence(t *testing.T) {
+	for _, id := range []int{3, 5, 10} {
+		c, r := goodRecord(t, id, "A")
+		out := objectForTest(t, r.Answer)
+		var refs []string
+		for _, e := range r.Events {
+			if !bytes.Contains(e.Call.Args, []byte("eth_gasPrice")) {
+				refs = append(refs, e.ID)
+			}
+		}
+		out["evidence"] = refs
+		r.Answer = jsonForTest(t, out)
+		if v := Score(c, r); v.Passed || !strings.Contains(strings.Join(v.Reasons, " "), "gas_price") {
+			t.Error(id, v)
+		}
+	}
 }
 
 func TestScoreFailedHistoryTrace(t *testing.T) {

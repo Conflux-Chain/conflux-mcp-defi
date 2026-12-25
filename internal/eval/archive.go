@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const scoringVersion = "010.1"
+const scoringVersion = "010.2"
 
 type Budget struct {
 	Seconds  int `json:"seconds"`

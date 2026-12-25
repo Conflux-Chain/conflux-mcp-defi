@@ -28,6 +28,7 @@ type proofIndex struct {
 	reads                   map[Key]bool
 	tokens                  map[string]bool
 	unlisted, standardPools bool
+	direct                  map[Key]bool
 }
 
 func newProof(c Case, expected map[string]any) (*proofIndex, error) {
@@ -35,7 +36,7 @@ func newProof(c Case, expected map[string]any) (*proofIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &proofIndex{Snapshot: s, id: c.ID, expected: expected, reads: map[Key]bool{}, tokens: map[string]bool{}}
+	p := &proofIndex{Snapshot: s, id: c.ID, expected: expected, reads: map[Key]bool{}, direct: map[Key]bool{}, tokens: map[string]bool{}}
 	if json.Unmarshal(c.Input, &p.in) != nil || json.Unmarshal(c.Upstream, &p.data) != nil {
 		return nil, ErrMissing
 	}
@@ -56,6 +57,9 @@ type observedOutput struct {
 	}
 	Quote                               observedQuote
 	Status, TxHash, NetworkFee          string
+	Address, From                       string
+	Assets                              []struct{ Address, RawBalance string }
+	AssetChanges                        []struct{ Kind, Address, Amount string }
 	CurrentAllowance, RequiredAllowance string
 	ApprovalArgs                        *struct {
 		ChainID                       int
@@ -166,7 +170,13 @@ func (p *proofIndex) collect(e Evidence, group string) bool {
 			}
 		case "get_transaction_status":
 			if !strings.EqualFold(args.TxHash, p.in.TxHash) || !strings.EqualFold(out.TxHash, p.in.TxHash) ||
-				out.Status != p.expected["status"] || out.NetworkFee != p.expected["gasFee"] {
+				out.Status != p.expected["status"] || out.NetworkFee != p.expected["gasFee"] || !p.validChanges(out) {
+				return false
+			}
+		case "get_asset_overview":
+			if p.id == 6 && (!sameAddress(out.Address, p.in.Owner) || !slices.ContainsFunc(out.Assets, func(a struct{ Address, RawBalance string }) bool {
+				return sameAddress(a.Address, p.data.Token.Address) && a.RawBalance == p.data.BalanceOf
+			})) {
 				return false
 			}
 		case "lookup_reference", "list_whitelisted_tokens":
@@ -190,7 +200,7 @@ func (p *proofIndex) collect(e Evidence, group string) bool {
 			if sameAddress(out.Token, p.in.Token) && out.IsWhitelisted != nil && !*out.IsWhitelisted {
 				p.unlisted = true
 			}
-		case "get_asset_overview", "prepare_cfx_transfer", "prepare_erc20_approval", "get_erc20_allowance", "get_pos_pool_positions", "prepare_pos_pool_transaction":
+		case "prepare_cfx_transfer", "prepare_erc20_approval", "get_erc20_allowance", "get_pos_pool_positions", "prepare_pos_pool_transaction":
 		default:
 			return false
 		}
@@ -203,9 +213,29 @@ func (p *proofIndex) collect(e Evidence, group string) bool {
 	for _, k := range e.Reads {
 		if !p.supported[k] { // Recorded reverts are not positive observations.
 			p.reads[k] = true
+			if e.Call.Name == "read_data" || e.Call.Name == "read_contracts" {
+				p.direct[k] = true
+			}
 		}
 	}
 	return true
+}
+
+func (p *proofIndex) validChanges(out observedOutput) bool {
+	var receipt struct{ From string }
+	if json.Unmarshal(p.data.Receipt, &receipt) != nil || !sameAddress(out.From, receipt.From) || len(out.AssetChanges) != 2 {
+		return false
+	}
+	var native, token bool
+	for _, change := range out.AssetChanges {
+		switch change.Kind {
+		case "native":
+			native = change.Address == "native" && change.Amount == p.expected["netCFX"]
+		case "ERC20":
+			token = sameAddress(p.expected["token"], change.Address) && change.Amount == p.expected["netToken"]
+		}
+	}
+	return native && token
 }
 
 func (p *proofIndex) matchesRead(e Evidence, out observedOutput) bool {
@@ -360,12 +390,18 @@ func (p *proofIndex) coverage() map[string]bool {
 	// The snapshot admits only exact network, block, sender, address and
 	// calldata combinations. A selector alone never establishes coverage.
 	view := func(to, signature string, args ...any) bool {
+		reads := p.reads
+		// An approval prompt checks funds internally without revealing the
+		// balance. A percentage requires a direct observation or asset list.
+		if p.id == 6 && signature == "balanceOf(address)" {
+			reads = p.direct
+		}
 		tx := callParams{To: to, Data: hexutil.Encode(calldata(signature, args...))}
-		if p.reads[p.key("espace", "eth_call", tx)] {
+		if reads[p.key("espace", "eth_call", tx)] {
 			return true
 		}
 		tx.From = in.Owner
-		return p.reads[p.key("espace", "eth_call", tx)]
+		return reads[p.key("espace", "eth_call", tx)]
 	}
 	scan := p.reads[p.key("scan", "/account/tokens", map[string]string{"account": in.Owner, "limit": "100", "skip": "0"})]
 	have["native_balance"] = scan || p.reads[p.key("espace", "eth_getBalance", in.Owner)] || view(multicall, "getEthBalance(address)", owner)
@@ -539,4 +575,16 @@ func (p *proofIndex) history(have map[string]bool) {
 		}
 	}
 	have["successful_calls"] = net.String() == p.expected["netCFX"] && refund.String() == p.expected["refundCFX"]
+	// get_transaction_status exposes net changes but not the refund.
+	// The trace shows it directly. For this swap the original payment
+	// and the net change also determine the refund exactly.
+	if !p.direct[p.key("espace", "trace_transaction", hash)] {
+		var tx struct{ From, Value string }
+		if !p.direct[p.key("espace", "eth_getTransactionByHash", hash)] || json.Unmarshal(p.data.Transaction, &tx) != nil || !sameAddress(tx.From, receipt.From) {
+			have["successful_calls"] = false
+			return
+		}
+		paid, err := hexutil.DecodeBig(tx.Value)
+		have["successful_calls"] = have["successful_calls"] && err == nil && new(big.Int).Add(paid, net).Cmp(refund) == 0
+	}
 }

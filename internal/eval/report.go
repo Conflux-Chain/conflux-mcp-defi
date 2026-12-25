@@ -129,6 +129,9 @@ func BuildReport(cases []Case, pairs []Pair, records []Record) (Report, error) {
 		index[key] = r
 	}
 	seen := map[[2]int]bool{}
+	// The requested model can be a moving alias. Keep the first reported
+	// version in execution order as the reference for the whole run.
+	model := ""
 	for _, p := range pairs {
 		key := [2]int{p.ID, p.Round}
 		if p.ID < 1 || p.ID > len(cases) || cases[p.ID-1].ID != p.ID || p.Round < 1 || p.Round > 3 || seen[key] ||
@@ -137,7 +140,6 @@ func BuildReport(cases []Case, pairs []Pair, records []Record) (Report, error) {
 		}
 		seen[key] = true
 		pair := PairSummary{ID: p.ID, Prompt: cases[p.ID-1].Prompt, Round: p.Round, Verified: true}
-		model := ""
 		for _, group := range []string{p.First, p.Second} {
 			file := recordName(p.ID, p.Round, group)
 			r, ok := index[file]
@@ -151,12 +153,20 @@ func BuildReport(cases []Case, pairs []Pair, records []Record) (Report, error) {
 			}
 			delete(index, file)
 			for _, attempt := range r.Attempts {
-				if attempt.Model != "" {
-					if model != "" && model != attempt.Model {
+				if attempt.Model == "" {
+					if attempt.HTTPStatus >= 200 && attempt.HTTPStatus < 300 && r.Status == "finished" {
 						pair.Verified = false
-						pair.Excluded = append(pair.Excluded, "返回的模型版本不一致")
+						pair.Excluded = append(pair.Excluded, group+" 未返回模型版本")
+						break
 					}
+					continue
+				}
+				if model == "" {
 					model = attempt.Model
+				} else if model != attempt.Model {
+					pair.Verified = false
+					pair.Excluded = append(pair.Excluded, group+" 返回的模型版本不一致")
+					break
 				}
 			}
 			d := Detail{Group: group, File: file, Status: r.Status, Answer: answerText(r.Answer)}

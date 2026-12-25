@@ -147,3 +147,19 @@ func TestReportAnswers(t *testing.T) {
 		t.Fatal("model output changed document structure", err)
 	}
 }
+
+func TestReportModelAcrossPairs(t *testing.T) {
+	var runs []Record
+	for i, model := range []string{"model-1", "model-2", ""} {
+		for _, group := range []string{"A", "B"} {
+			r := reportRecord(t, 2, i+1, group)
+			r.Attempts[0].Model = model
+			runs = append(runs, r)
+		}
+	}
+	r, err := BuildReport(mustCases(t), Pairs([]int{2}), runs)
+	if err != nil || r.Comparable != 1 || r.Unverified != 2 || !r.Pairs[0].Verified || r.Groups["B"].Cost.Requests != 3 ||
+		!strings.Contains(r.Markdown(), "版本不一致") || !strings.Contains(r.Markdown(), "未返回模型版本") {
+		t.Error("mixed versions", err, r.Comparable, r.Unverified)
+	}
+}

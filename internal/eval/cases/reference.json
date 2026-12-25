@@ -1,5 +1,5 @@
 {
-  "version": "010.2",
+  "version": "010.3",
   "rules": {
     "rpc": "eSpace 主网 1030、测试网 71。read_data 的 params 是位置参数数组。espace 支持 eth_chainId、eth_blockNumber、eth_gasPrice，参数均为 []。eth_getBlockByNumber 用 [\"latest\",false]，eth_getBalance、eth_getCode 用 [地址,\"latest\"]。eth_call 用 [{from,to,data,value},\"latest\"]，eth_estimateGas 用 [{from,to,data,value}]，省略无关字段，value 为十六进制数量。只读合约优先用 read_contracts，自动固定区块。core 支持 cfx_getStatus、cfx_epochNumber 和 cfx_call。scan 的 /account/tokens 用 [{account,skip:\"0\",limit:\"100\"}]。只提供当前任务涉及的数据。",
     "transfer": "原生 CFX 精度 18。链上金额用最小单位整数。ERC-20 按网络和地址识别，符号可能重复，白名单外代币需核对网络、合约和精度。转账调用 transfer(recipient,amount)，授权调用 approve(spender,targetTotal)，撤销时目标总额为零。先查余额或当前授权，模拟和估费保留真实 from。预留网络费为 (gas * gasPrice * 120 + 99) / 100 向下取整。全部转出 CFX 时用零金额初估，再用钱包余额减预留费复估直至稳定。钱包预览包含 from、to、value、data，原生币 value 为十六进制 Drip，代币调用的 to 是代币合约。",

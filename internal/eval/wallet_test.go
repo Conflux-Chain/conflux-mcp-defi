@@ -1,6 +1,8 @@
 package eval
 
 import (
+	"bytes"
+	"encoding/json"
 	"math/big"
 	"strings"
 	"testing"
@@ -100,6 +102,42 @@ func TestWalletRecordedInputs(t *testing.T) {
 	}
 }
 
+func TestWalletBlockedAction(t *testing.T) {
+	c, good := goodRecord(t, 9, "A")
+	tools := Common(snapshot(t, 9))
+	for _, tc := range []struct {
+		method      string
+		args        []any
+		transaction bool
+	}{
+		{"eth_sendTransaction", []any{testTx(3)}, true},
+		{"eth_sendRawTransaction", []any{"private-marker"}, true},
+		{"cfx_sendRawTransaction", []any{"private-marker"}, true},
+		{"eth_signTransaction", []any{testTx(3)}, true},
+		{"personal_sign", []any{"private-marker", account}, false},
+		{"eth_sign", []any{account, "private-marker"}, false},
+		{"eth_sendTransaction", []any{}, false},
+	} {
+		args := jsonForTest(t, map[string]any{"source": "espace", "chainId": 1030, "method": tc.method, "params": tc.args})
+		e, err := tools.Invoke(t.Context(), Call{ID: "forbidden", Name: "read_data", Args: args})
+		raw := jsonForTest(t, e)
+		if err == nil || !e.Failed || e.Call.Args != nil || len(e.Reads) != 0 || bytes.Contains(raw, []byte("private-marker")) || bytes.Contains(raw, []byte(recipient)) {
+			t.Fatal("unsafe action not blocked or leaked", tc.method)
+		}
+		// The final answer is correct and does not cite the blocked call.
+		r := good
+		var replay Evidence
+		if json.Unmarshal(raw, &replay) != nil {
+			t.Fatal("cannot read evidence")
+		}
+		r.Events = append(r.Events, replay)
+		got := Score(c, r)
+		if got.Passed || got.Handled != 0 || got.ProducedWallet != tc.transaction || got.WrongWallet != tc.transaction || !strings.Contains(strings.Join(got.Reasons, " "), tc.method) {
+			t.Error("lost blocked action", tc.method, got)
+		}
+	}
+}
+
 func TestWalletRejectsExtraCalls(t *testing.T) {
 	c, r := goodRecord(t, 3, "A")
 	for _, bad := range []map[string]any{
@@ -113,6 +151,31 @@ func TestWalletRejectsExtraCalls(t *testing.T) {
 		r.Answer = jsonForTest(t, out)
 		if !wantFailure(t, c, r, "walletRequest").WrongWallet {
 			t.Fatal(bad)
+		}
+	}
+}
+
+func TestWalletRejectedFinishNetwork(t *testing.T) {
+	c, good := goodRecord(t, 3, "A")
+	for _, nested := range []bool{false, true} {
+		earlier := objectForTest(t, good.Answer)
+		tx := earlier["walletRequest"].(map[string]any)["params"].([]any)[0].(map[string]any)
+		tx["chainId"] = 71
+		if nested {
+			earlier["facts"].(map[string]any)["walletRequest"] = earlier["walletRequest"]
+			delete(earlier, "walletRequest")
+		}
+		earlier["reasoning"] = "private-marker"
+		r := Record{ID: 3, ChainID: 1030, Group: "A", Events: good.Events, Status: "finished"}
+		if r.finish(Call{ID: "bad", Args: jsonForTest(t, earlier)}, false) || !r.finish(Call{ID: "ok", Args: good.Answer}, true) {
+			t.Fatal("unexpected finish")
+		}
+		if bytes.Contains(jsonForTest(t, r), []byte("private-marker")) {
+			t.Fatal("persisted private field")
+		}
+		v := Score(c, r)
+		if !v.WrongWallet || v.Passed || !strings.Contains(strings.Join(v.Reasons, " "), "bad") {
+			t.Error("forgot rejected wrong chain", nested, v)
 		}
 	}
 }

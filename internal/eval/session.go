@@ -112,9 +112,7 @@ func (r *Record) finish(c Call, last bool) bool {
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
 	if dec.Decode(&a) != nil || !last || !a.valid(r.ChainID) {
-		if a.WalletRequest != nil {
-			attempt.RejectedWallet, _ = json.Marshal(map[string]any{"chainId": a.ChainID, "walletRequest": a.WalletRequest})
-		}
+		attempt.RejectedWallet = rejectedWallets(c.Args)
 		return false
 	}
 	r.Answer, _ = json.Marshal(a)

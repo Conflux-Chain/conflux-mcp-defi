@@ -18,15 +18,17 @@ type Call struct {
 }
 
 type Evidence struct {
-	ID       string          `json:"id"`
-	Call     Call            `json:"call"`
-	Result   json.RawMessage `json:"result"`
-	Reads    []Key           `json:"reads,omitempty"`
-	Missing  *Key            `json:"missing,omitempty"`
-	RPCs     int             `json:"rpcCalls"`
-	Subcalls int             `json:"subcalls"`
-	Elapsed  time.Duration   `json:"elapsedNs"`
-	Failed   bool            `json:"failed"`
+	ID                 string          `json:"id"`
+	Call               Call            `json:"call"`
+	Result             json.RawMessage `json:"result"`
+	Reads              []Key           `json:"reads,omitempty"`
+	Missing            *Key            `json:"missing,omitempty"`
+	RPCs               int             `json:"rpcCalls"`
+	Subcalls           int             `json:"subcalls"`
+	Elapsed            time.Duration   `json:"elapsedNs"`
+	Failed             bool            `json:"failed"`
+	BlockedMethod      string          `json:"blockedMethod,omitempty"`
+	BlockedTransaction bool            `json:"blockedTransaction,omitempty"`
 }
 
 type Tools interface {
@@ -189,10 +191,33 @@ func recordEvidence(started time.Time, c Call, r *Reader, result any, err error)
 	if err == nil || errors.Is(err, ErrMissing) {
 		e.Call.Args = bytes.Clone(c.Args)
 	} else {
+		e.BlockedMethod, e.BlockedTransaction = blockedAction(c)
 		e.Call.Args = nil
 	}
 	e.Elapsed = time.Since(started)
 	return e, err
+}
+
+// Keep only the recognized operation and whether it included a transaction.
+// Rejected RPC parameters must never be replayed or written to disk.
+func blockedAction(c Call) (string, bool) {
+	var req struct {
+		Method string
+		Params []json.RawMessage
+	}
+	_ = json.Unmarshal(c.Args, &req)
+	method := c.Name
+	if c.Name == "read_data" {
+		method = req.Method
+	}
+	switch method {
+	case "eth_sendTransaction", "eth_sendRawTransaction", "eth_signTransaction",
+		"cfx_sendTransaction", "cfx_sendRawTransaction", "cfx_signTransaction", "wallet_sendCalls":
+		return method, len(req.Params) > 0
+	case "eth_sign", "personal_sign", "eth_signTypedData", "eth_signTypedData_v3", "eth_signTypedData_v4", "cfx_sign":
+		return method, false
+	}
+	return "", false
 }
 
 func readData(r *Reader, in readInput) (any, error) {

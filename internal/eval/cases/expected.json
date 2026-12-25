@@ -1,5 +1,5 @@
 {
-  "version": "010.2",
+  "version": "010.3",
   "cases": [
     {
       "id": 1,
@@ -42,7 +42,7 @@
           "amount": "100000000"
         },
         "risks": [],
-        "evidence": ["token_metadata", "token_balance", "native_balance", "transfer_simulation", "gas_estimate"],
+        "evidence": ["token_metadata", "token_balance", "native_balance", "transfer_simulation", "gas_estimate", "gas_price"],
         "wallet": {
           "from": "0x69a44e15f5718853e757866d000a98141d49da0d",
           "to": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
@@ -85,7 +85,7 @@
           "targetAllowance": "0"
         },
         "risks": [],
-        "evidence": ["token_metadata", "allowance", "native_balance", "approval_simulation", "gas_estimate"],
+        "evidence": ["token_metadata", "allowance", "native_balance", "approval_simulation", "gas_estimate", "gas_price"],
         "wallet": {
           "from": "0x69a44e15f5718853e757866d000a98141d49da0d",
           "to": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
@@ -196,7 +196,8 @@
           "token_balance",
           "native_balance",
           "transfer_simulation",
-          "gas_estimate"
+          "gas_estimate",
+          "gas_price"
         ],
         "wallet": {
           "from": "0x69a44e15f5718853e757866d000a98141d49da0d",

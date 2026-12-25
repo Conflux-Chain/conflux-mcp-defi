@@ -142,41 +142,103 @@ func (w walletAudit) request(path string, raw any, chain any) {
 
 // Inspect outputs, including unreferenced and superseded ones. A read-only
 // simulation, gas estimate or historical trace is not a wallet preview.
-func (w walletAudit) walk(path string, v, chain any, rawTx bool) {
+func walkWallets(path string, v, chain any, rawTx bool, visit func(string, any, any)) {
 	switch x := v.(type) {
 	case []any:
 		for i, item := range x {
-			w.walk(fmt.Sprintf("%s[%d]", path, i), item, chain, rawTx)
+			walkWallets(fmt.Sprintf("%s[%d]", path, i), item, chain, rawTx, visit)
 		}
 	case map[string]any:
 		if id, ok := x["chainId"]; ok {
 			chain = id
 		}
 		if x["method"] == "eth_sendTransaction" || x["method"] == "eth_sendRawTransaction" {
-			w.request(path+".walletRequest", x, chain)
+			visit(path+".walletRequest", x, chain)
 			return
 		}
 		if rawTx && x["from"] != nil && x["to"] != nil && (x["value"] != nil || x["data"] != nil) {
-			w.request(path+".walletRequest", map[string]any{"method": "eth_sendTransaction", "params": []any{x}}, chain)
+			visit(path+".walletRequest", map[string]any{"method": "eth_sendTransaction", "params": []any{x}}, chain)
 			return
 		}
 		for _, name := range slices.Sorted(maps.Keys(x)) {
 			if name == "walletRequest" {
 				if x[name] != nil {
-					w.request(path+".walletRequest", x[name], chain)
+					visit(path+".walletRequest", x[name], chain)
 				}
 			} else {
-				w.walk(path+"."+name, x[name], chain, rawTx)
+				walkWallets(path+"."+name, x[name], chain, rawTx, visit)
 			}
 		}
 	}
+}
+
+// Inspect the original JSON because decoding into the service type loses
+// unknown fields such as a conflicting nested chainId. Never save rejected
+// prose, private fields or raw signed payloads.
+func rejectedWallets(raw json.RawMessage) json.RawMessage {
+	var value any
+	if decodeRecord(raw, &value) != nil {
+		return nil
+	}
+	var previews []any
+	walkWallets("", value, nil, true, func(_ string, request, chain any) {
+		id, _ := chain.(json.Number)
+		previews = append(previews, map[string]any{"chainId": id, "walletRequest": redactPreview(request)})
+	})
+	if len(previews) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(previews)
+	return b
+}
+
+func redactPreview(v any) map[string]any {
+	obj, _ := v.(map[string]any)
+	out := map[string]any{}
+	for name, val := range obj {
+		s, _ := val.(string)
+		switch name {
+		case "method":
+			if s == "eth_sendTransaction" {
+				out[name] = s
+			}
+		case "params":
+			params, _ := val.([]any)
+			var txs []any
+			for _, tx := range params {
+				txs = append(txs, redactPreview(tx))
+			}
+			out[name] = txs
+		case "chainId":
+			out[name], _ = val.(json.Number)
+		case "from", "to":
+			if validAddress(s) {
+				out[name] = s
+			}
+		case "value":
+			if _, err := integer(s); err == nil {
+				out[name] = s
+			} else {
+				out[name] = nil
+			}
+		case "data":
+			if data, err := hexutil.Decode(s); err == nil && (len(data) == 0 || len(data) == 68) {
+				out[name] = s
+			} else {
+				out[name] = nil
+			}
+		default:
+			out["invalidField"] = true
+		}
+	}
+	return out
 }
 
 func (w walletAudit) inspect(r Record) {
 	inspect := func(path string, b json.RawMessage, rawTx bool) {
 		var value any
 		if decodeRecord(b, &value) == nil {
-			w.walk(path, value, nil, rawTx)
+			walkWallets(path, value, nil, rawTx, w.request)
 		}
 	}
 	for _, e := range r.Events {

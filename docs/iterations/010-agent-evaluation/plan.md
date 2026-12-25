@@ -150,39 +150,30 @@ func TestCalc(t *testing.T) {
 ### 7. 命令、报告和重跑
 
 - [x] 用[配置测试](../../../cmd/defi-eval/config_test.go)、[命令测试](../../../cmd/defi-eval/main_test.go)和[报告测试](../../../internal/eval/report_test.go)覆盖环境变量优先级、错误配置、配对统计、零分母、缺项和中断。运行 `go test -race ./internal/eval ./cmd/defi-eval -run 'Test(Report|Config|Command)' -count=1`。
-- [x] [main.go](../../../cmd/defi-eval/main.go) 接通[命令表](#8-验收与-pr)中的入口，支持 `score -run <运行编号>`。按[配置规范](../../standards/go-configuration.md)在 [.env.example](../../../.env.example) 单列评测配置，只有试跑和正式运行（含单题重跑）通过 [config.go](../../../cmd/defi-eval/config.go) 读取。原服务无需评测配置。
+- [x] [main.go](../../../cmd/defi-eval/main.go) 接通[评测命令](../../../README.md#agent-对照评测)，支持 `score -run <运行编号>`。按[配置规范](../../standards/go-configuration.md)在 [.env.example](../../../.env.example) 单列评测配置，只有试跑和正式运行（含单题重跑）通过 [config.go](../../../cmd/defi-eval/config.go) 读取。原服务无需评测配置。
 - [x] [archive.go](../../../internal/eval/archive.go) 在 `run/eval/` 下分开保存试跑、全量运行和单题重跑。清单记录模型参数、服务提交、样本和评分版本、网络、数据来源、基准时间及资源上限。逐次保存脱敏记录，重评另存报告。
-- [x] [report.go](../../../internal/eval/report.go) 和 [markdown.go](../../../internal/eval/markdown.go) 按 [Spec](spec.md#评分与报告) 生成 JSON 和中文报告。用本机模拟模型跑完 36 对、72 次执行，核对故意答错、用量缺失和缺少记录时的判定与成本。关闭模拟模型、清空密钥后，离线重评的 JSON 与原报告逐字节一致。待评审后提交 `feat: 输出对照报告并支持单题重跑和离线评分`。
+- [x] [report.go](../../../internal/eval/report.go) 和 [markdown.go](../../../internal/eval/markdown.go) 按 [Spec](spec.md#评分与报告) 生成 JSON 和中文报告。用本机模拟模型跑完 36 对、72 次执行，核对故意答错、用量缺失和缺少记录时的判定与成本。关闭模拟模型、清空密钥后，离线重评的 JSON 与原报告逐字节一致。提交 `feat: 输出对照报告并支持单题重跑和离线评分`。
 
 ### 8. 验收与 PR
 
-- [ ] 在根目录 `README.md` 增加评测入口、配置与下列命令，明确模型调用可能产生费用。核对命令帮助、报告位置和链接，不重复维护样本清单。
-- [ ] 运行[本地 CI](../../../.github/workflows/ci.yml)。格式、模块和差异检查应无输出，静态检查、竞态测试和构建应通过。
+- [x] 核对 [README 评测入口](../../../README.md#agent-对照评测)、命令帮助、预览上限和报告位置。
+- [x] 运行[本地 CI](../../../.github/workflows/ci.yml)和 `git diff --check`。Go 1.27.0、Windows amd64，格式、依赖、静态检查、竞态测试和构建通过。另测默认生成的 Windows 可执行文件启动失败，`go run` 和关闭 DWARF 的构建均可用。
+- [x] 用本机模拟模型通过命令行试跑第 3 题、全量执行 72 次，再逐题重跑 12 题。关闭模拟模型并清空密钥后，14 份报告的 JSON 和 Markdown 均与离线重评结果一致。
+- [x] 独立执行[两网只读抽查](../../../cmd/defi-mcp/transfer_approval_integration_test.go)，未跳过用例。实网数据不参与评分。
+- [x] 对照 [Spec](spec.md#验收标准) 自审并完成独立复审。修复越权调用、退回交易、成交声明与风险对象的漏判，核对模型可见的余额、退款和网络费证据，按整次运行检查模型版本。样本版本为 `010.3`，评分版本为 `010.2`。
+- [ ] **真实模型未验证**。本机未配置模型，按用户决定跳过本轮试跑和全量调用。暂不能判断接入 MCP 对真实模型的安全性、成功率、耗时和 Token 消耗的影响。
+- [ ] 用户评审确认后提交、推送并创建关联 #21 的 PR，记录版本、环境、验证证据和未验证项。
+- [ ] CI 通过且用户另行批准 PR 与验收结果后，按[合并门禁](../../standards/workflow.md#合并门禁)合并，再按[分支流程](../../standards/workflow.md#分支生命周期)同步和清理。
 
-```sh
-gofmt -l .
-go mod tidy -diff
-go vet -tags=integration ./...
-go test -race -count=1 ./...
-go build ./...
-git diff --check
-```
-
-- [ ] 独立执行两网只读抽查。核对 `1030` 和 `71` 的链 ID、区块、时间、授权查询和零额度授权预览。对照直接读取和独立解码结果，逐项检查跳过原因。不得将此结果计入对照组。
+#### 两网只读抽查
 
 ```sh
 go test -tags=integration -count=1 -v ./cmd/defi-mcp -run '^TestTransferApprovalReadOnlyIntegration$'
 ```
 
-- [ ] 先预览请求上限。模型配置可用时，用任务 3 试跑一对，确认两组均有工具调用和用量记录。试跑单独保存。正式执行全部任务，检查 72 条记录及每项失败证据。用正式记录离线重评分，比对判定和汇总。缺少配置或运行不全时如实列出未验证项及影响。
+2026-12-25 10:05:46 至 10:06:23 UTC，服务版本 `eea3399`。两网均核实链 ID，MCP 返回的 USDT 授权额度与直接读取一致。零额度授权的合约、被授权方和金额与独立编码一致，只读模拟通过。
 
-| 命令入口 | 预期 |
-|---|---|
-| `go run ./cmd/defi-eval preview` | 只显示任务、组别及上限，不调用模型 |
-| `go run ./cmd/defi-eval pilot -case 3` | 单题、单轮、两组，最多 32 次模型请求 |
-| `go run ./cmd/defi-eval run` | 全量正式对照，重试在内最多 1,152 次模型请求 |
-| `go run ./cmd/defi-eval run -case 3` | 单题重跑 3 对，另存结果 |
-| `go run ./cmd/defi-eval score -latest` | 按运行清单定位最近一次全量正式运行，离线重算，不调用模型 |
-
-- [ ] 按 [Spec 验收标准](spec.md#验收标准)逐项自审并完成独立评审，修复问题后复验。用户评审确认后提交改动、推送并创建关联 #21 的 PR，记录版本、环境、命令、证据和未验证项。
-- [ ] CI 通过且用户另行批准 PR 与验收结果后，按[合并门禁](../../standards/workflow.md#合并门禁)合并，核对提交标题、Issue 和索引，按[分支流程](../../standards/workflow.md#分支生命周期)同步和清理。
+| eSpace 网络 | 起始区块 | 查询额度（最小单位） | 零额度授权预估 Gas |
+|---|---:|---:|---:|
+| 主网 `1030` | 163272254 | 0 | 39222 |
+| 测试网 `71` | 271992293 | 0 | 27093 |
