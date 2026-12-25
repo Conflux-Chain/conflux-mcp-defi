@@ -186,8 +186,9 @@
 
 仅 `list_pos_pools` 为白名单中的矿池补查同网络的 Core Space。MCP 仍只接受 eSpace 的 `1030` 和 `71`。个人仓位、资产总览、交易准备和结果核验不依赖 Core Space。
 
-- 主网 `1030` 对应 Core `1029`，测试网 `71` 对应 Core `1`。校验链 ID 后，固定同一个已执行的 Core epoch，核对桥合约、eSpace 入口和上游矿池的关联。只读公开合约数据，不传用户地址，不跨网回退。
-- 单项读取超时、地址关联不符或无法核实计费规则时，只将受影响的字段标为未知。保留列表、其他池和已核实的 eSpace 数据。
+- 主网 `1030` 对应 Core `1029`，测试网 `71` 对应 Core `1`。校验链 ID 后固定已执行的 Core epoch，通过该网络的 [Multicall3](https://github.com/Conflux-Chain/conflux-documentation/blob/1d54192c95a8d86e15614d16d3810e5042a9afff/docs/core/build/sdks-and-tools/tools.md#deployed-contracts) 将白名单合约读取合并为一次 `cfx_call`。只读公开数据，不传用户地址。
+- 先核对桥、eSpace 入口和上游池的关联，再采用分成和年化数据。子调用失败、关联不符或计费规则无法核实时，仅将受影响字段标为未知。
+- 整批超时、限流或响应无效时，保留列表和已核实的 eSpace 数据。不拆成逐项请求，不跨网回退。
 - 直接采用 eSpace 合约公布的年化时，不用上游年化覆盖它。服务费须核实从上游到用户的各层分成。各层留给用户的比例相乘得到最终分成，计算时保留整数分子和分母。
 
 Nucleon、SHUI、e-test5、e-test6 的分账规则和只读样本见 [Issue #22](https://github.com/Conflux-Chain/conflux-mcp-defi/issues/22)。

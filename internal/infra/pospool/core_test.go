@@ -6,73 +6,23 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 )
 
-func TestCoreIndependentIndicators(t *testing.T) {
-	p, _ := Pools(1030)
-	target := p[2].Address
-	br := bridges[target]
-	for _, blocked := range []string{"poolAPR()", "_userShareRatio(address)"} {
-		t.Run(blocked, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var req struct {
-					ID     int
-					Method string
-					Params []json.RawMessage
-				}
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Method != "cfx_call" {
-					t.Error("expected cfx_call")
-					return
-				}
-				var tx map[string]string
-				if err := json.Unmarshal(req.Params[0], &tx); err != nil {
-					t.Error(err)
-					return
-				}
-				sel := tx["data"][:10]
-				if sel == hexutil.Encode(callData(blocked)) {
-					<-r.Context().Done()
-					return
-				}
-				vals := map[string][]byte{
-					"eSpacePoolAddr()": target.Bytes(), "posPoolAddr()": br.pool.Bytes(), "RATIO_BASE()": number(1_000_000_000),
-					"_userShareRatio(address)": number(10000), "poolAPR()": number(10123), "poolShareRatio()": number(100_000_000),
-				}
-				for sig, value := range vals {
-					if sel == hexutil.Encode(callData(sig)) {
-						w.Header().Set("Content-Type", "application/json")
-						_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": common.BytesToHash(value).Hex()})
-						return
-					}
-				}
-				t.Error("unexpected selector", sel)
-			}))
-			defer server.Close()
-			c, err := NewCoreClient(server.URL, server.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer c.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-			defer cancel()
-			got := (coreSnapshot{rpc: c.mainnet, epoch: 7}).readBridge(ctx, p[2], br)
-			if fmt.Sprint(got.BridgeShare) != "900000000" || (blocked == "poolAPR()" && (got.Hourly != nil || fmt.Sprint(got.Share) != "10000")) ||
-				(blocked == "_userShareRatio(address)" && (got.Share != nil || fmt.Sprint(got.Hourly) != "10123")) {
-				t.Fatal(got)
-			}
-		})
-	}
-}
-
-func TestCoreBridgeAssociation(t *testing.T) {
-	for _, mode := range []string{"ok", "chain", "mismatch", "partial", "slowSHUI"} {
+func TestCoreMulticall(t *testing.T) {
+	pools, _ := Pools(1030)
+	abc, phx := pools[1], pools[2]
+	for _, mode := range []string{"ok", "wrongChain", "zeroEpoch", "mismatch", "revertAPR", "badShare", "missingResult", "trailingData", "timeout", "429"} {
 		t.Run(mode, func(t *testing.T) {
-			pools, _ := Pools(1030)
+			var batches atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
 					ID     int
@@ -87,46 +37,52 @@ func TestCoreBridgeAssociation(t *testing.T) {
 				switch req.Method {
 				case "cfx_getStatus":
 					id := "0x405"
-					if mode == "chain" {
+					if mode == "wrongChain" {
 						id = "0x1"
 					}
 					res = map[string]string{"chainId": id}
 				case "cfx_epochNumber":
-					res = "0x7"
-				case "cfx_call":
-					if mode == "chain" || string(req.Params[1]) != `"0x7"` {
-						t.Error("wrong chain/epoch")
+					if mode == "wrongChain" || len(req.Params) != 1 || string(req.Params[0]) != `"latest_state"` {
+						t.Error("unexpected epoch request")
 					}
-					var tx map[string]string
-					if err := json.Unmarshal(req.Params[0], &tx); err != nil {
+					res = "0x7"
+					if mode == "zeroEpoch" {
+						res = "0x0"
+					}
+				case "cfx_call":
+					var msg map[string]string
+					if batches.Add(1) != 1 || len(req.Params) != 2 || string(req.Params[1]) != `"0x7"` || json.Unmarshal(req.Params[0], &msg) != nil {
+						t.Error("expected one call at the verified epoch")
+						return
+					}
+					calls, err := postest.CoreCalls(1030, msg)
+					if err != nil || len(calls) != 9 {
+						t.Errorf("expected 9 subcalls, got %d (%v)", len(calls), err)
+						return
+					}
+					switch mode {
+					case "timeout":
+						<-r.Context().Done()
+						return
+					case "429":
+						w.WriteHeader(http.StatusTooManyRequests)
+						return
+					}
+					results := make([]rpc.Result3, len(calls))
+					for i, c := range calls {
+						results[i] = coreSample(t, c, mode)
+					}
+					if mode == "missingResult" {
+						results = results[:len(results)-1]
+					}
+					raw, err := postest.PackResults(results)
+					if err != nil {
 						t.Error(err)
 					}
-					if len(tx) != 2 {
-						t.Error("unexpected account")
+					if mode == "trailingData" {
+						raw = append(raw, 0)
 					}
-					res = "0x"
-					switch tx["data"] {
-					case hexutil.Encode(callData("sCFXAddr()")):
-						if mode == "slowSHUI" {
-							<-r.Context().Done()
-							return
-						}
-					case hexutil.Encode(callData("eSpacePoolAddress()")):
-						res = common.BytesToHash(pools[1].Address.Bytes()).Hex()
-						if mode == "mismatch" {
-							res = common.Hash{}.Hex()
-						}
-					case hexutil.Encode(callData("poolAddress()")):
-						res = common.HexToHash("0x84c9fe134d33f61ae7a823ddf623223fb95d2113").Hex()
-					case hexutil.Encode(callData("_userShareRatio(address)", common.FromHex("0x8dc66bb7363c4cbda31d82e5c9a8e92970933c26"))):
-						if tx["to"] != "cfx:accpx9uxky39pg1hzav757vdej95w1kbcp13d0hvm7" {
-							t.Error("wrong upstream")
-						}
-						res = hexutil.Encode(number(9200))
-						if mode == "partial" {
-							res = "0x"
-						}
-					}
+					res = hexutil.Encode(raw)
 				default:
 					t.Error(req.Method)
 				}
@@ -134,28 +90,90 @@ func TestCoreBridgeAssociation(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
 			}))
 			defer server.Close()
-			c, err := NewCoreClient(server.URL, server.URL)
+			client, err := NewCoreClient(server.URL, server.URL)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
-			if got := c.Rates(context.Background(), 71, pools); len(got) != 0 {
-				t.Fatal(got)
+			defer client.Close()
+			timeout := 2 * time.Second
+			if mode == "timeout" {
+				timeout = 500 * time.Millisecond
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			rates := c.Rates(ctx, 1030, pools)
-			if mode == "slowSHUI" && (ctx.Err() != context.DeadlineExceeded || rates[pools[4].Address].Share != nil) {
-				t.Fatal("expected SHUI timeout")
-			}
-			got := rates[pools[1].Address]
-			if mode == "ok" || mode == "slowSHUI" {
-				if fmt.Sprint(got.Share) != "9200" {
-					t.Fatal(got)
+			// Reorder the pools and include a different network and an unverified bridge.
+			testnet, _ := Pools(71)
+			got := client.Rates(ctx, 1030, []Pool{phx, testnet[0], pools[0], abc})
+			if mode == "wrongChain" || mode == "zeroEpoch" {
+				if batches.Load() != 0 || len(got) != 0 {
+					t.Fatal("unverified snapshot reached Multicall3")
 				}
-			} else if got.Share != nil {
-				t.Fatal("invalid rate")
+				return
+			}
+			if batches.Load() != 1 {
+				t.Fatal("batch count", batches.Load())
+			}
+			switch mode {
+			case "timeout", "429", "missingResult", "trailingData":
+				if len(got) != 0 || (mode == "timeout" && ctx.Err() != context.DeadlineExceeded) {
+					t.Fatal(got, ctx.Err())
+				}
+				return
+			}
+			if len(got) != 2 || fmt.Sprint(got[abc.Address].Share) != "9200" {
+				t.Fatal("unrelated ABC rate lost or unexpected pool included", got)
+			}
+			r := got[phx.Address]
+			if mode == "mismatch" {
+				if r != (CoreRate{}) {
+					t.Fatal("unverified bridge", r)
+				}
+				return
+			}
+			share, hourly := "10000", "10123"
+			if mode == "revertAPR" {
+				hourly = "<nil>"
+			}
+			if mode == "badShare" {
+				share = "<nil>"
+			}
+			if fmt.Sprint(r.BridgeShare) != "900000000" || fmt.Sprint(r.Share) != share || fmt.Sprint(r.Hourly) != hourly {
+				t.Fatal(r)
 			}
 		})
 	}
+}
+
+func coreSample(t *testing.T, c rpc.Call3, mode string) rpc.Result3 {
+	t.Helper()
+	var value []byte
+	switch hexutil.Encode(c.CallData) {
+	case "0x47608ec7":
+		value = common.FromHex(abcPool)
+	case "0x1755ff21":
+		value = common.FromHex("0x84c9fe134d33f61ae7a823ddf623223fb95d2113")
+	case "0xbd0b2dad0000000000000000000000008dc66bb7363c4cbda31d82e5c9a8e92970933c26":
+		value = number(9200)
+	case "0xe6a3665f":
+		value = common.FromHex(phxV2Pool)
+	case "0xf4876501":
+		value = common.FromHex("0x868bd2edb59558c25f77b376a2efd814e7e356da")
+		if mode == "mismatch" {
+			value = number(1)
+		}
+	case "0xc11a5630":
+		value = number(1_000_000_000)
+	case "0xeaf4ccdc":
+		value = number(100_000_000)
+	case "0x61a72da7":
+		return rpc.Result3{Success: mode != "revertAPR", ReturnData: number(10123)}
+	case "0xbd0b2dad00000000000000000000000085563039ad8725c6e812b750d666fab95bb50a81":
+		value = number(10000)
+		if mode == "badShare" {
+			return rpc.Result3{Success: true, ReturnData: value[1:]}
+		}
+	default:
+		t.Error("unexpected call", c)
+	}
+	return rpc.Result3{Success: true, ReturnData: common.LeftPadBytes(value, 32)}
 }

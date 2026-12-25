@@ -86,6 +86,14 @@ type Result3 struct {
 
 // Aggregate3 performs one read-only call. Callers supply only trusted targets and ABI data.
 func Aggregate3(ctx context.Context, source Caller, chainID int, hash common.Hash, contract common.Address, calls []Call3) ([]Result3, error) {
+	return Aggregate3With(calls, func(data []byte) ([]byte, error) {
+		return CallAt(ctx, source, chainID, hash, contract, data)
+	})
+}
+
+// Aggregate3With shares the ABI and strict result checks across eSpace block
+// hashes and Core Space epochs. The caller pins the network and snapshot.
+func Aggregate3With(calls []Call3, call func([]byte) ([]byte, error)) ([]Result3, error) {
 	if len(calls) == 0 {
 		return nil, nil
 	}
@@ -93,7 +101,7 @@ func Aggregate3(ctx context.Context, source Caller, chainID int, hash common.Has
 	if err != nil {
 		return nil, errors.New("cannot encode Multicall3 request")
 	}
-	raw, err := CallAt(ctx, source, chainID, hash, contract, data)
+	raw, err := call(data)
 	if err != nil {
 		return nil, err
 	}

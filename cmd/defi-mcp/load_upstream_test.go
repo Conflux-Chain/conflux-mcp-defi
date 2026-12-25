@@ -161,12 +161,7 @@ func (s *loadSource) reply(r *http.Request, q loadRPC) any {
 		if len(q.Params) != 2 || string(q.Params[1]) != `"0x123"` || json.Unmarshal(q.Params[0], &msg) != nil {
 			break
 		}
-		if value, ok := s.calls[msg["to"]][msg["data"]]; ok {
-			if value == "dynamic" {
-				return fmt.Sprintf("0x%064x", 9000)
-			}
-			return value
-		}
+		return coreReply(s.t, s.id, msg, s.calls, 9000)
 	}
 	s.t.Errorf("unexpected %s call on %d: %s", s.kind, s.id, q.Method)
 	return nil
@@ -177,17 +172,17 @@ func loadCoreSamples() map[int]map[string]map[string]string {
 	mainnet, testnet := poolFeeSamples()
 	addr := func(s string) string { return common.HexToHash(s).Hex() }
 	word := func(n int) string { return fmt.Sprintf("0x%064x", n) }
-	mainnet["cfx:acg6p471g28e3trdd0bsnwrj7ey1be36e2d3y69xdt"] = map[string]string{
+	mainnet["0x8dc66bb7363c4cbda31d82e5c9a8e92970933c26"] = map[string]string{
 		"0x47608ec7": addr("0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437"), "0x1755ff21": addr("0x84c9fe134d33f61ae7a823ddf623223fb95d2113"),
 	}
-	mainnet["cfx:accpx9uxky39pg1hzav757vdej95w1kbcp13d0hvm7"] = map[string]string{
+	mainnet["0x84c9fe134d33f61ae7a823ddf623223fb95d2113"] = map[string]string{
 		"0xbd0b2dad" + addr("0x8dc66bb7363c4cbda31d82e5c9a8e92970933c26")[2:]: word(9200),
 	}
-	mainnet["cfx:acczppb3z0dwnv1jcm5zbzxg9m6z1rjmueb8rajsb0"] = map[string]string{
+	mainnet["0x85563039ad8725c6e812b750d666fab95bb50a81"] = map[string]string{
 		"0xe6a3665f": addr("0xa11ad495c3bf53c19368313a894ba49bc26e7f92"), "0xf4876501": addr("0x868bd2edb59558c25f77b376a2efd814e7e356da"),
 		"0xc11a5630": word(1_000_000_000), "0xeaf4ccdc": word(100_000_000), "0x61a72da7": word(11389),
 	}
-	mainnet["cfx:acdj1y1r00mzvuw9s831rj1t5amst2405jv582syu0"] = map[string]string{
+	mainnet["0x868bd2edb59558c25f77b376a2efd814e7e356da"] = map[string]string{
 		"0xbd0b2dad" + addr("0x85563039ad8725c6e812b750d666fab95bb50a81")[2:]: word(10000),
 	}
 	return map[int]map[string]map[string]string{1030: mainnet, 71: testnet}

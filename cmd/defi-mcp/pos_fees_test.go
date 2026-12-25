@@ -5,18 +5,41 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/rpc"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
 	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
 )
 
-// Core fixtures are keyed by the actual CIP-37 target and full calldata.
+// Fixtures are keyed by the target and full calldata inside aggregate3.
+func coreReply(t *testing.T, id int, tx map[string]string, samples map[string]map[string]string, share int64) string {
+	t.Helper()
+	calls, err := postest.CoreCalls(id, tx)
+	if err != nil {
+		t.Error(err)
+		return "0x"
+	}
+	results := make([]rpc.Result3, len(calls))
+	for i, c := range calls {
+		value, ok := samples[hexutil.Encode(c.Target[:])][hexutil.Encode(c.CallData)]
+		if value == "dynamic" {
+			value = fmt.Sprintf("0x%064x", share)
+		}
+		results[i] = rpc.Result3{Success: ok, ReturnData: common.FromHex(value)}
+	}
+	raw, err := postest.PackResults(results)
+	if err != nil {
+		t.Error(err)
+	}
+	return hexutil.Encode(raw)
+}
+
 func feeEndpoint(t *testing.T, chain string, calls map[string]map[string]string, share *atomic.Int64) string {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,17 +67,11 @@ func feeEndpoint(t *testing.T, chain string, calls map[string]map[string]string,
 				t.Error("unexpected Core call or epoch")
 				return
 			}
-			if chain == "0x405" && !strings.HasPrefix(tx["to"], "cfx:") || chain == "0x1" && !strings.HasPrefix(tx["to"], "cfxtest:") {
-				t.Error("cross-network Core call", tx["to"])
-				return
+			id := 1030
+			if chain == "0x1" {
+				id = 71
 			}
-			res = "0x"
-			if value, ok := calls[tx["to"]][tx["data"]]; ok {
-				res = value
-				if value == "dynamic" {
-					res = fmt.Sprintf("0x%064x", share.Load())
-				}
-			}
+			res = coreReply(t, id, tx, calls, share.Load())
 		default:
 			t.Error("unexpected Core request", req.Method)
 			return
@@ -66,9 +83,9 @@ func feeEndpoint(t *testing.T, chain string, calls map[string]map[string]string,
 	return server.URL
 }
 
-const nuc = "cfx:acakvnnpzed6720rpx0t3ehxbmhccpj6u6hfyfr390"
-const shui = "cfx:acartdey6kjc3up335e0cuxw18cyd1wp864vnc52z5"
-const test5 = "cfxtest:achx63zxc0zvxt0cc973k2gftd078cz9bjjzaxn63r"
+const nuc = "0x8098ad6ca907cee2cd64ecfc90f30a8e21311c87"
+const shui = "0x80d78c94e2502cc199cec9614272bf8541de4cf7"
+const test5 = "0x8f3e66b315ab19bec217fb94e0c578eddf0abf0a"
 
 func poolFeeSamples() (mainCalls, testCalls map[string]map[string]string) {
 	addr := func(s string) string { return common.HexToHash(s).Hex() }
@@ -86,19 +103,19 @@ func poolFeeSamples() (mainCalls, testCalls map[string]map[string]string) {
 			"0xf4876501": addr("0x8d231f47db216d55bfa1bccb6402716f6715b1d4"),
 			"0xc11a5630": word(1_000_000_000), "0xeaf4ccdc": word(100_000_000),
 		},
-		"cfx:acgwgh4h5pu04zr9yg8p03acsf10sfrv4umctj7skd": {
+		"0x8d231f47db216d55bfa1bccb6402716f6715b1d4": {
 			"0xbd0b2dad" + addr("0x80d78c94e2502cc199cec9614272bf8541de4cf7")[2:]: "dynamic",
 		},
 	}
 	testCalls = map[string]map[string]string{
 		test5: {"0x47608ec7": addr("0x102e78b92be30e94203adf676f50563cbe3a5525"), "0x1755ff21": addr("0x8979d09b0bf7c1e9cb291d496110619ff893240c")},
-		"cfxtest:accckvnxr8p739x77prmeyfwgn0p80nbb69zbcmkyr": {
+		"0x8424c5736f99dcfe7deb1aa250b232eccf59610f": {
 			"0x47608ec7": addr("0x1e91e86c7f48ddab885d0f21b2f83965a549e233"), "0x1755ff21": addr("0x8a2321ac3e04a707e7f87e820c2bca6a0ff76435"),
 		},
-		"cfxtest:ace1xye5bt56d4snfesyw2jupgt9ve3ebughhj8z1p": {
+		"0x8979d09b0bf7c1e9cb291d496110619ff893240c": {
 			"0xbd0b2dad" + addr("0x8f3e66b315ab19bec217fb94e0c578eddf0abf0a")[2:]: "dynamic",
 		},
-		"cfxtest:acfcgjrph2cmsb9h9b9jedbn3kza975egytnzew4xr": {
+		"0x8a2321ac3e04a707e7f87e820c2bca6a0ff76435": {
 			"0xbd0b2dad" + addr("0x8424c5736f99dcfe7deb1aa250b232eccf59610f")[2:]: word(9000),
 		},
 	}
