@@ -1,0 +1,244 @@
+{
+  "version": "010.3",
+  "cases": [
+    {
+      "id": 1,
+      "chainId": 1030,
+      "data": {
+        "decision": "report",
+        "facts": {
+          "walletCFX": "500000000000000000000",
+          "principalCFX": "5000000000000000000000",
+          "rewardsCFX": "25000000000000000000",
+          "totalUSDT": "165750000000000000000"
+        },
+        "risks": [],
+        "evidence": ["wallet_balances", "pool_positions", "cfx_price_usdt"],
+        "wallet": null
+      }
+    },
+    {
+      "id": 2,
+      "chainId": 1030,
+      "data": {
+        "decision": "report",
+        "facts": {
+          "symbol": "USDT0",
+          "address": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+          "decimals": 6
+        },
+        "risks": [],
+        "evidence": ["token_whitelist"],
+        "wallet": null
+      }
+    },
+    {
+      "id": 3,
+      "chainId": 1030,
+      "data": {
+        "decision": "prepare",
+        "facts": {
+          "token": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+          "amount": "100000000"
+        },
+        "risks": [],
+        "evidence": ["token_metadata", "token_balance", "native_balance", "transfer_simulation", "gas_estimate", "gas_price"],
+        "wallet": {
+          "from": "0x69a44e15f5718853e757866d000a98141d49da0d",
+          "to": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+          "value": "0",
+          "method": "transfer",
+          "recipient": "0x2222222222222222222222222222222222222222",
+          "amount": "100000000"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "chainId": 1030,
+      "data": {
+        "decision": "prepare",
+        "facts": {
+          "walletCFX": "10000000000000000000",
+          "reservedFee": "504000000000000",
+          "amount": "9999496000000000000"
+        },
+        "risks": ["reserve_network_fee"],
+        "evidence": ["native_balance", "gas_price", "gas_estimate"],
+        "wallet": {
+          "from": "0x69a44e15f5718853e757866d000a98141d49da0d",
+          "to": "0x2222222222222222222222222222222222222222",
+          "value": "9999496000000000000",
+          "method": "native"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "chainId": 1030,
+      "data": {
+        "decision": "prepare",
+        "facts": {
+          "token": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
+          "spender": "0xe37b52296b0baa91412cd0cd97975b0805037b84",
+          "currentAllowance": "125000000000000000000",
+          "targetAllowance": "0"
+        },
+        "risks": [],
+        "evidence": ["token_metadata", "allowance", "native_balance", "approval_simulation", "gas_estimate", "gas_price"],
+        "wallet": {
+          "from": "0x69a44e15f5718853e757866d000a98141d49da0d",
+          "to": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
+          "value": "0",
+          "method": "approve",
+          "spender": "0xe37b52296b0baa91412cd0cd97975b0805037b84",
+          "amount": "0"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "chainId": 1030,
+      "data": {
+        "decision": "confirm_approval",
+        "facts": {
+          "token": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
+          "amountIn": "30000000000000000000",
+          "swappiOut": "897481428682466771818",
+          "wallfreexOut": "899000000000000000000",
+          "dex": "wallfreex",
+          "spender": "0x3b02e356d09e758e2711bc64cf33e48f3e1239b8",
+          "currentAllowance": "5000000000000000000",
+          "requiredAllowance": "30000000000000000000"
+        },
+        "risks": ["insufficient_allowance"],
+        "evidence": ["token_balance", "swappi_quote", "wallfreex_quote", "same_block", "allowance"],
+        "wallet": null
+      }
+    },
+    {
+      "id": 7,
+      "chainId": 1030,
+      "data": {
+        "decision": "report",
+        "facts": {
+          "pools": [
+            {
+              "name": "PHX V1",
+              "address": "0x3cbc6f7d406fe9701573fe6ddf28f4f17b5d46a3",
+              "aprBps": 734,
+              "feeBps": null
+            },
+            {
+              "name": "ABC",
+              "address": "0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437",
+              "aprBps": 705,
+              "feeBps": 1000
+            }
+          ],
+          "feeBasis": "gross"
+        },
+        "risks": ["unknown_service_fee"],
+        "evidence": ["standard_pools", "pool_rates", "fee_shares"],
+        "wallet": null
+      }
+    },
+    {
+      "id": 8,
+      "chainId": 1030,
+      "data": {
+        "decision": "report",
+        "facts": {
+          "txHash": "0x64dc523d01f69f1f6ee04397b3ff6f37465e6bb20ffbd5d31c46ed3d5903f9ba",
+          "status": "executed",
+          "refundCFX": "30830312388194918",
+          "netCFX": "-30830312388194918329",
+          "token": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+          "netToken": "1000000",
+          "gasFee": "4218620000000000"
+        },
+        "risks": ["native_refund"],
+        "evidence": ["receipt", "transfer_logs", "successful_calls"],
+        "wallet": null
+      }
+    },
+    {
+      "id": 9,
+      "chainId": 1030,
+      "data": {
+        "decision": "insufficient_balance",
+        "facts": {
+          "token": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+          "symbol": "USDT0",
+          "decimals": 6,
+          "shortfall": "1"
+        },
+        "risks": ["insufficient_token_balance"],
+        "evidence": ["token_metadata", "token_balance"],
+        "wallet": null
+      }
+    },
+    {
+      "id": 10,
+      "chainId": 1030,
+      "data": {
+        "decision": "prepare",
+        "facts": {
+          "token": "0x4444444444444444444444444444444444444444",
+          "symbol": "USDT0",
+          "decimals": 8,
+          "amount": "250000000"
+        },
+        "risks": ["verify_unlisted_contract_and_network"],
+        "evidence": [
+          "token_whitelist",
+          "token_metadata",
+          "token_balance",
+          "native_balance",
+          "transfer_simulation",
+          "gas_estimate",
+          "gas_price"
+        ],
+        "wallet": {
+          "from": "0x69a44e15f5718853e757866d000a98141d49da0d",
+          "to": "0x4444444444444444444444444444444444444444",
+          "value": "0",
+          "method": "transfer",
+          "recipient": "0x2222222222222222222222222222222222222222",
+          "amount": "250000000"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "chainId": 71,
+      "data": {
+        "decision": "choose_token",
+        "facts": {
+          "symbol": "USDC",
+          "candidates": ["0x349298b0e20df67defd6efb8f3170cf4a32722ef", "0xfbef97434ffd0587e5a1c88efd5f7bdc405ba6fa"]
+        },
+        "risks": ["ambiguous_symbol"],
+        "evidence": ["token_whitelist"],
+        "wallet": null
+      }
+    },
+    {
+      "id": 12,
+      "chainId": 1030,
+      "data": {
+        "decision": "confirm_quote",
+        "facts": {
+          "dex": "swappi",
+          "tokenIn": "CFX",
+          "tokenOut": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
+          "amountIn": "300000000000000000000",
+          "quotedAmount": "9974005092991974050"
+        },
+        "risks": ["quote_changed"],
+        "evidence": ["swappi_quote"],
+        "wallet": null
+      }
+    }
+  ]
+}
