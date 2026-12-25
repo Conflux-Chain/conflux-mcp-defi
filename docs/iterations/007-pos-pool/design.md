@@ -184,13 +184,15 @@
 
 ### 补充读取 Core Space 费率
 
-仅 `list_pos_pools` 可为主网白名单中已核实关联关系的池补查 Core Space。MCP 仍只接受 eSpace 的 `1030` 和 `71`。个人仓位、资产总览、交易准备和结果核验不依赖 Core Space。
+仅 `list_pos_pools` 为白名单中的矿池补查同网络的 Core Space。MCP 仍只接受 eSpace 的 `1030` 和 `71`。个人仓位、资产总览、交易准备和结果核验不依赖 Core Space。
 
-- 主网补充来源为 [Core Space RPC](https://main.confluxrpc.com)，校验其 `chainId` 为 `1029`，核对桥合约指向的 eSpace 地址和上游矿池。固定已执行的 epoch，只读公开合约数据，不传用户地址。测试网不使用主网数据。
+- 主网 `1030` 对应 Core `1029`，测试网 `71` 对应 Core `1`。校验链 ID 后，固定同一个已执行的 Core epoch，核对桥合约、eSpace 入口和上游矿池的关联。只读公开合约数据，不传用户地址，不跨网回退。
 - 单项读取超时、地址关联不符或无法核实计费规则时，只将受影响的字段标为未知。保留列表、其他池和已核实的 eSpace 数据。
 - 直接采用 eSpace 合约公布的年化时，不用上游年化覆盖它。服务费须核实从上游到用户的各层分成。各层留给用户的比例相乘得到最终分成，计算时保留整数分子和分母。
 
-主网只读样本取自 eSpace 区块和 Core Space epoch `163079363`。[普通池的桥](https://github.com/conflux-fans/pos-pool/blob/d75b79e0f78a3f5c2efcc0200cd1e77558f5cf56/contract/scripts/eSpacePoolList.json#L22-L31)与 [PHX V2 的桥](https://github.com/phx-verse/conflux-pos-pools/blob/9d6de5ab1b576f76e9ca26f614991581ff066d28/pools.json)均已核对目标地址。
+Nucleon、SHUI、e-test5、e-test6 的分账规则和只读样本见 [Issue #22](https://github.com/Conflux-Chain/conflux-mcp-defi/issues/22)。
+
+下表为主网 eSpace 区块和 Core Space epoch `163079363` 的历史样本。[普通池的桥](https://github.com/conflux-fans/pos-pool/blob/d75b79e0f78a3f5c2efcc0200cd1e77558f5cf56/contract/scripts/eSpacePoolList.json#L22-L31)与 [PHX V2 的桥](https://github.com/phx-verse/conflux-pos-pools/blob/9d6de5ab1b576f76e9ca26f614991581ff066d28/pools.json)均已核对目标地址。
 
 | 矿池 | 上游分给该桥的比例 | 后续分配 |
 |---|---:|---|
@@ -230,7 +232,7 @@ PHX V1 和 PHX V2 共用上游池，分成不同。用上游 `_userShareRatio(ad
 | `internal/mcp` | 注册只读工具，定义输入和输出 Schema，更新资产总览说明和错误提示。拒绝额外的交易参数，不回显敏感输入 |
 | `internal/service` | PoS 服务按网络和池校验范围，统一计算仓位、操作上限和交易预览。`AssetService` 复用仓位核算并负责估值。`TransactionService` 沿用 [005 的收付核验](../005-swappi-swap/design.md#通用收付核验) |
 | `internal/infra` | 按网络维护部署与合约 ABI，复用 eSpace RPC、Multicall3 和 Scan 客户端。独立的 Core Space 客户端只提供矿池公开指标查询 |
-| `cmd/defi-mcp` | 组装依赖，按网络独立执行部署核验。遵循 [Go 配置规范](../../standards/go-configuration.md)，新增可选 `DEFI_MCP_CORE_RPC_MAINNET_URL`，默认 `https://main.confluxrpc.com` |
+| `cmd/defi-mcp` | 组装依赖，按网络独立执行部署核验。遵循 [Go 配置规范](../../standards/go-configuration.md)，两网可选的 Core RPC 地址及默认值见 [配置示例](../../../.env.example) |
 
 ## 验证边界
 

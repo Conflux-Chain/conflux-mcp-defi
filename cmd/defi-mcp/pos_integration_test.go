@@ -32,13 +32,19 @@ func liveEndpoint(key, fallback string) string {
 	return fallback
 }
 
-// Only the mainnet list can access Core Space. Verify the endpoint independently.
+// Verify the Core network independently of the service's chain check.
 func liveCore(t *testing.T, id int) *pospool.CoreClient {
 	t.Helper()
-	if id != 1030 {
-		return nil
+	var url string
+	var want hexutil.Uint64
+	switch id {
+	case 1030:
+		url, want = liveEndpoint("DEFI_MCP_CORE_RPC_MAINNET_URL", "https://main.confluxrpc.com"), 1029
+	case 71:
+		url, want = liveEndpoint("DEFI_MCP_CORE_RPC_TESTNET_URL", "https://test.confluxrpc.com"), 1
+	default:
+		t.Fatal("unsupported eSpace network", id)
 	}
-	url := liveEndpoint("DEFI_MCP_CORE_RPC_MAINNET_URL", "https://main.confluxrpc.com")
 	c, err := rpc.DialHTTP(url)
 	if err != nil {
 		t.Fatal("invalid Core endpoint")
@@ -53,10 +59,10 @@ func liveCore(t *testing.T, id int) *pospool.CoreClient {
 		t.Log("Core preflight unavailable, testing eSpace only")
 		return nil
 	}
-	if status.ChainID != 1029 {
+	if status.ChainID != want {
 		t.Fatal("wrong Core network", status.ChainID)
 	}
-	t.Log("verified Core chainId=1029")
+	t.Logf("verified Core chainId=%d", status.ChainID)
 	// Forward only the public read methods authorized for the integration suite.
 	guard := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -83,11 +89,18 @@ func liveCore(t *testing.T, id int) *pospool.CoreClient {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
+		if req.Method == "cfx_epochNumber" {
+			var epoch hexutil.Uint64
+			if err := json.Unmarshal(result, &epoch); err != nil {
+				t.Error(err)
+			}
+			t.Logf("Core epoch=%d", epoch)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
 	}))
 	t.Cleanup(guard.Close)
-	core, err := pospool.NewCoreClient(guard.URL)
+	core, err := pospool.NewCoreClient(guard.URL, guard.URL)
 	if err != nil {
 		t.Fatal("cannot open Core client")
 	}
@@ -110,16 +123,37 @@ var livePools = map[int][]struct{ name, address, receipt string }{
 	},
 }
 
-func TestPoSReadOnlyIntegration(t *testing.T) {
+// Record the actual header used for the fee query, independently of positions.
+type livePoolRPC struct {
+	readOnlyRPC
+	t *testing.T
+}
+
+func (r livePoolRPC) Call(ctx context.Context, id int, method string, result any, args ...any) error {
+	var raw json.RawMessage
+	out := result
+	if method == "eth_getBlockByNumber" {
+		out = &raw
+	}
+	if err := r.readOnlyRPC.Call(ctx, id, method, out, args...); err != nil {
+		r.t.Logf("%s unavailable (%T)", method, err)
+		return err
+	}
+	if method != "eth_getBlockByNumber" {
+		return nil
+	}
+	var header struct{ Number hexutil.Uint64 }
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return err
+	}
+	r.t.Logf("eSpace block=%d", header.Number)
+	return json.Unmarshal(raw, result)
+}
+
+func TestPoSFeesReadOnlyIntegration(t *testing.T) {
 	bothNetworks(t, func(t *testing.T, r readOnlyRPC) {
-		// Public participants with staked and unlocked votes when sampled.
-		address := "0xd82d645b379cb32f9336bebf2a083a9cf18618e5"
-		if r.id == 71 {
-			address = "0x50144b330fe1bf5d1a3aecbbee8eebf85e5d2dbf"
-		}
-		pools := service.NewPoSService(r, liveCore(t, r.id))
-		index := scan.NewClient(liveEndpoint("DEFI_MCP_SCAN_MAINNET_URL", "https://evmapi.confluxscan.org"), liveEndpoint("DEFI_MCP_SCAN_TESTNET_URL", "https://evmapi-testnet.confluxscan.org"), nil)
-		session, _, closeSession := servicesMCPClient(t, newHandlerWithPoS(service.NewAssetService(index, pools), nil, nil, nil, service.NewTransactionService(r), pools))
+		pools := service.NewPoSService(livePoolRPC{r, t}, liveCore(t, r.id))
+		session, _, closeSession := servicesMCPClient(t, newHandlerWithPoS(nil, nil, nil, nil, nil, pools))
 		defer closeSession()
 		list := liveTool[service.PoolList](t, session, "list_pos_pools", map[string]any{"chainId": r.id})
 		expected := livePools[r.id]
@@ -127,6 +161,7 @@ func TestPoSReadOnlyIntegration(t *testing.T) {
 		if list.ChainID != r.id || len(list.Pools) != len(expected) {
 			t.Fatal(list)
 		}
+		var unavailable []string
 		for i, p := range list.Pools {
 			if !strings.EqualFold(p.Pool, expected[i].address) || p.Name != expected[i].name || p.SupportsPositions != (i < 2) {
 				t.Fatal(p)
@@ -137,9 +172,38 @@ func TestPoSReadOnlyIntegration(t *testing.T) {
 			if i >= 2 && (p.Type != "liquid" || p.ReceiptToken == nil || !strings.EqualFold(p.ReceiptToken.Address, expected[i].receipt) || len(p.SupportedActions) > 0) {
 				t.Fatal(p)
 			}
+			if (p.Name == "PHX V1" && p.ServiceFeePercent != nil) || (p.Name == "Nucleon" && p.AnnualizedRate.Percent != nil) {
+				t.Error("unverified indicator", p.Name)
+			}
+			if p.ServiceFeePercent != nil {
+				fee, ok := new(big.Rat).SetString(*p.ServiceFeePercent)
+				if !ok || fee.Sign() < 0 || fee.Cmp(big.NewRat(100, 1)) > 0 {
+					t.Error("invalid fee", p.Name, *p.ServiceFeePercent)
+				}
+			} else if p.Name != "PHX V1" {
+				unavailable = append(unavailable, p.Name)
+			}
 			raw, _ := json.Marshal(p)
 			t.Log(string(raw))
 		}
+		if len(unavailable) > 0 {
+			t.Skipf("fees unavailable, not verified for %v", unavailable)
+		}
+	})
+}
+
+func TestPoSReadOnlyIntegration(t *testing.T) {
+	bothNetworks(t, func(t *testing.T, r readOnlyRPC) {
+		// Public participants with staked and unlocked votes when sampled.
+		address := "0xd82d645b379cb32f9336bebf2a083a9cf18618e5"
+		if r.id == 71 {
+			address = "0x50144b330fe1bf5d1a3aecbbee8eebf85e5d2dbf"
+		}
+		pools := service.NewPoSService(r, nil)
+		index := scan.NewClient(liveEndpoint("DEFI_MCP_SCAN_MAINNET_URL", "https://evmapi.confluxscan.org"), liveEndpoint("DEFI_MCP_SCAN_TESTNET_URL", "https://evmapi-testnet.confluxscan.org"), nil)
+		session, _, closeSession := servicesMCPClient(t, newHandlerWithPoS(service.NewAssetService(index, pools), nil, nil, nil, service.NewTransactionService(r), pools))
+		defer closeSession()
+		actions := []string{"stake", "unstake", "withdraw_principal", "claim_rewards"}
 		args := map[string]any{"chainId": r.id, "address": address}
 		positions := liveTool[service.Positions](t, session, posPositions, args)
 		if positions.ChainID != r.id || len(positions.Positions) != 2 {
@@ -155,7 +219,7 @@ func TestPoSReadOnlyIntegration(t *testing.T) {
 			if r.id == 71 {
 				other = "0xedd68f9db6afa9f0686083efb197a88013d775f3"
 			}
-			pool := list.Pools[1].Pool
+			pool := common.HexToAddress(livePools[r.id][1].address).Hex()
 			one := liveTool[service.Positions](t, session, posPositions, map[string]any{"chainId": r.id, "address": other, "pool": pool})
 			if len(one.Positions) != 1 || one.Positions[0].Pool != pool {
 				t.Fatal(one)

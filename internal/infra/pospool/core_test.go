@@ -53,14 +53,14 @@ func TestCoreIndependentIndicators(t *testing.T) {
 				t.Error("unexpected selector", sel)
 			}))
 			defer server.Close()
-			c, err := NewCoreClient(server.URL)
+			c, err := NewCoreClient(server.URL, server.URL)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer c.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 			defer cancel()
-			got := c.readBridge(ctx, 7, target, br)
+			got := (coreSnapshot{rpc: c.mainnet, epoch: 7}).readBridge(ctx, p[2], br)
 			if fmt.Sprint(got.BridgeShare) != "900000000" || (blocked == "poolAPR()" && (got.Hourly != nil || fmt.Sprint(got.Share) != "10000")) ||
 				(blocked == "_userShareRatio(address)" && (got.Share != nil || fmt.Sprint(got.Hourly) != "10123")) {
 				t.Fatal(got)
@@ -70,7 +70,7 @@ func TestCoreIndependentIndicators(t *testing.T) {
 }
 
 func TestCoreBridgeAssociation(t *testing.T) {
-	for _, mode := range []string{"ok", "chain", "mismatch", "partial"} {
+	for _, mode := range []string{"ok", "chain", "mismatch", "partial", "slowSHUI"} {
 		t.Run(mode, func(t *testing.T) {
 			pools, _ := Pools(1030)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +106,11 @@ func TestCoreBridgeAssociation(t *testing.T) {
 					}
 					res = "0x"
 					switch tx["data"] {
+					case hexutil.Encode(callData("sCFXAddr()")):
+						if mode == "slowSHUI" {
+							<-r.Context().Done()
+							return
+						}
 					case hexutil.Encode(callData("eSpacePoolAddress()")):
 						res = common.BytesToHash(pools[1].Address.Bytes()).Hex()
 						if mode == "mismatch" {
@@ -129,7 +134,7 @@ func TestCoreBridgeAssociation(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
 			}))
 			defer server.Close()
-			c, err := NewCoreClient(server.URL)
+			c, err := NewCoreClient(server.URL, server.URL)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,8 +142,14 @@ func TestCoreBridgeAssociation(t *testing.T) {
 			if got := c.Rates(context.Background(), 71, pools); len(got) != 0 {
 				t.Fatal(got)
 			}
-			got := c.Rates(t.Context(), 1030, pools)[pools[1].Address]
-			if mode == "ok" {
+			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+			defer cancel()
+			rates := c.Rates(ctx, 1030, pools)
+			if mode == "slowSHUI" && (ctx.Err() != context.DeadlineExceeded || rates[pools[4].Address].Share != nil) {
+				t.Fatal("expected SHUI timeout")
+			}
+			got := rates[pools[1].Address]
+			if mode == "ok" || mode == "slowSHUI" {
 				if fmt.Sprint(got.Share) != "9200" {
 					t.Fatal(got)
 				}

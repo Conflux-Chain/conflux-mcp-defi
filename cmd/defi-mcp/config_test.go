@@ -20,6 +20,7 @@ func TestListenAddress(t *testing.T) {
 		"# DEFI_MCP_RPC_MAINNET_URL=https://evm.confluxrpc.com",
 		"# DEFI_MCP_RPC_TESTNET_URL=https://evmtestnet.confluxrpc.com",
 		"# DEFI_MCP_CORE_RPC_MAINNET_URL=https://main.confluxrpc.com",
+		"# DEFI_MCP_CORE_RPC_TESTNET_URL=https://test.confluxrpc.com",
 	} {
 		if !strings.Contains(string(example), line) {
 			t.Fatalf("example missing %q, got %q", line, example)
@@ -134,31 +135,40 @@ func TestUnreadableEnv(t *testing.T) {
 }
 
 func TestCoreRPCConfig(t *testing.T) {
-	const k = "DEFI_MCP_CORE_RPC_MAINNET_URL"
+	const mainKey = "DEFI_MCP_CORE_RPC_MAINNET_URL"
+	const testKey = "DEFI_MCP_CORE_RPC_TESTNET_URL"
 	t.Chdir(t.TempDir())
-	t.Setenv(k, "")
-	if err := os.Unsetenv(k); err != nil {
-		t.Fatal(err)
+	for _, key := range []string{mainKey, testKey} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
 	}
-	check := func(want string) {
+	check := func(mainnet, testnet string) {
 		t.Helper()
-		c, err := loadConfig()
-		if err != nil || c.CoreRPCMainnetURL != want {
-			t.Fatal(c, err)
+		cfg, err := loadConfig()
+		if err != nil || cfg.CoreRPCMainnetURL != mainnet || cfg.CoreRPCTestnetURL != testnet {
+			t.Fatalf("unexpected Core endpoints or error: %v", err)
 		}
 	}
-	check("https://main.confluxrpc.com")
-	if err := os.WriteFile(".env", []byte(k+"=https://file.example"), 0600); err != nil {
+	check("https://main.confluxrpc.com", "https://test.confluxrpc.com")
+	file := mainKey + "=https://main.example\n" + testKey + "=https://test.example"
+	if err := os.WriteFile(".env", []byte(file), 0600); err != nil {
 		t.Fatal(err)
 	}
-	check("https://file.example")
-	t.Setenv(k, "https://env.example")
-	check("https://env.example")
-	for _, s := range []string{"", "ftp://bad", "https://user@host"} {
-		t.Setenv(k, s)
-		if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), k) {
-			t.Fatal(s, err)
+	check("https://main.example", "https://test.example")
+	t.Setenv(testKey, "https://env-test.example")
+	check("https://main.example", "https://env-test.example")
+	t.Setenv(mainKey, "https://env-main.example")
+	check("https://env-main.example", "https://env-test.example")
+	for _, key := range []string{mainKey, testKey} {
+		for _, value := range []string{"", "ftp://bad", "https://user:secret@host", "https://host?secret"} {
+			t.Setenv(key, value)
+			if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "secret") {
+				t.Fatalf("unexpected config error: %v", err)
+			}
 		}
+		t.Setenv(key, "https://valid.example")
 	}
 }
 

@@ -47,9 +47,9 @@ func main() {
 		log.Fatal(err)
 	}
 	defer rpcClient.Close()
-	core, err := pospool.NewCoreClient(config.CoreRPCMainnetURL)
+	core, err := pospool.NewCoreClient(config.CoreRPCMainnetURL, config.CoreRPCTestnetURL)
 	if err != nil {
-		log.Fatal("invalid DEFI_MCP_CORE_RPC_MAINNET_URL")
+		log.Fatal(err)
 	}
 	defer core.Close()
 	pools := service.NewPoSService(rpcClient, core)
