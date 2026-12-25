@@ -1,6 +1,6 @@
 # 010 · Agent 端到端评测
 
-已确认 · [Design](design.md) · [Issue #21](https://github.com/Conflux-Chain/conflux-mcp-defi/issues/21) · [PRD 衡量指标](../../PRD.md#2-产品价值与衡量指标) · [安全红线](../../../AGENTS.md#安全红线)
+已确认 · [Design](design.md) · [Plan](plan.md) · [Issue #21](https://github.com/Conflux-Chain/conflux-mcp-defi/issues/21) · [PRD 衡量指标](../../PRD.md#2-产品价值与衡量指标) · [安全红线](../../../AGENTS.md#安全红线)
 
 同一个 Agent 接入 DeFi MCP 后，能否更安全、准确地完成用户任务？完成同一任务的耗时和 Token 消耗有何变化？
 
