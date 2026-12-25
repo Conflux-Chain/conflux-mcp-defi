@@ -2,7 +2,7 @@
 
 ## 当前迭代
 
-**010 · Agent 端到端评测**　[Spec](010-agent-evaluation/spec.md) · [Issue #21](https://github.com/Conflux-Chain/conflux-mcp-defi/issues/21)
+**010 · Agent 端到端评测**　[Spec](010-agent-evaluation/spec.md) · [Design](010-agent-evaluation/design.md) · [Issue #21](https://github.com/Conflux-Chain/conflux-mcp-defi/issues/21)
 
 ## 合并记录
 
