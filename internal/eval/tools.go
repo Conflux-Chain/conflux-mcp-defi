@@ -58,6 +58,17 @@ type calcInput struct {
 
 var errArgs = errors.New("invalid tool arguments, check the tool schema")
 
+// Only deliberately public messages can be included in a failed tool result.
+type publicHint string
+
+func (h publicHint) Error() string { return string(h) }
+
+func functionDefinition(name, description string, params any) (json.RawMessage, error) {
+	return json.Marshal(map[string]any{"type": "function", "function": map[string]any{
+		"name": name, "description": description, "parameters": params,
+	}})
+}
+
 // Slice schemas inferred by jsonschema-go allow null. The tool interface
 // requires an explicit array, even when there are no positional arguments.
 func requireArrays(s *jsonschema.Schema) {
@@ -80,9 +91,7 @@ func define[T any](name, description string, run func(*Reader, T) (any, error)) 
 	if p := params.Properties["chainId"]; p != nil {
 		p.Enum = []any{1030, 71}
 	}
-	raw, err := json.Marshal(map[string]any{"type": "function", "function": map[string]any{
-		"name": name, "description": description, "parameters": params,
-	}})
+	raw, err := functionDefinition(name, description, params)
 	if err != nil {
 		panic(err)
 	}
@@ -162,7 +171,10 @@ func recordEvidence(started time.Time, c Call, r *Reader, result any, err error)
 	if err != nil {
 		e.Failed = true
 		message := "tool failed"
+		hint, public := err.(publicHint)
 		switch {
+		case public:
+			message = string(hint)
 		case errors.Is(err, ErrMissing):
 			message = "fixed data unavailable"
 		case errors.Is(err, ErrUnsupported):

@@ -122,28 +122,9 @@ func TestCalc(t *testing.T) {
 
 ### 4. 只给 B 组接入本地 DeFi MCP
 
-- [ ] 在 `mcp_test.go` 先测 A 组看不到 DeFi 工具、B 组能发现和调用、错误脱敏、重查不改变报价、取消后无残留连接。运行 `go test -race ./internal/eval -run TestMCP -count=1`。
-- [ ] 新建 `mcp.go` 和 `upstream_http.go`。参考[本地上游组装](../../../cmd/defi-mcp/load_runner_test.go)，为每次执行创建独立回环端点，连接现有 [MCP 处理器](../../../internal/mcp/server.go)。只对所选网络调用 Swappi `Refresh` 和 WallFreeX `Verify`，预热完成后清空预热读数。计时开始后才连接标准客户端并发现工具。
-- [ ] 按[工具规范](../../standards/mcp-tool-spec.md#验收)核对 Schema、文本与结构化数据一致性。成功只回传一份结构化数据，`isError` 时单独回传脱敏提示。把并发上游读取归入对应工具证据。复跑对照 A、B 的等价读取，含任务 6 的两家报价和授权不足、任务 12 的重新确认。提交 `feat: 接入本机 MCP 并关联原始证据`。
-
-<details><summary>客户端入口与报价断言</summary>
-
-```go
-// WithMCP(ctx context.Context, s Snapshot, common Tools) (Tools, func(), error)
-// 返回组合工具集和清理函数。List 首次调用时建立会话。
-func toolResult(r *mcp.CallToolResult) (json.RawMessage, error) {
-    if r == nil || r.IsError || r.StructuredContent == nil { return nil, errors.New("no structured result") }
-    return json.Marshal(r.StructuredContent)
-}
-
-func TestMCPResult(t *testing.T) {
-    r := &mcp.CallToolResult{StructuredContent: map[string]string{"status":"quote_updated"}}
-    got, err := toolResult(r)
-    if err != nil || string(got) != `{"status":"quote_updated"}` { t.Fatal(string(got), err) }
-}
-```
-
-</details>
+- [x] 在 [mcp_test.go](../../../internal/eval/mcp_test.go) 先测 A 组看不到 DeFi 工具、B 组能发现和调用、错误脱敏、重查不改变报价、取消后无残留连接。运行 `go test -race ./internal/eval -run TestMCP -count=1`。
+- [x] 在 [mcp.go](../../../internal/eval/mcp.go) 和 [upstream_http.go](../../../internal/eval/upstream_http.go) 为每次执行创建独立回环端点，连接现有 [MCP 处理器](../../../internal/mcp/server.go)。只对所选网络调用 Swappi `Refresh` 和 WallFreeX `Verify`，预热完成后清空预热读数。首次调用 `List` 时才连接标准客户端并发现工具。
+- [x] 按[工具规范](../../standards/mcp-tool-spec.md#验收)核对 Schema、文本与结构化数据一致性。成功只回传一份结构化数据，`isError` 时单独回传脱敏提示。把并发上游读取归入对应工具证据。复跑对照 A、B 的等价读取，含任务 6 的两家报价和授权不足、任务 12 的重新确认。提交 `feat: 接入本机 MCP 并关联原始证据`。
 
 ### 5. 模型调用和执行上限
 
