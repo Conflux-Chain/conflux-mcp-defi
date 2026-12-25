@@ -1,5 +1,7 @@
 # 004 · ERC-20 授权管理实施计划
 
+已完成 · [Spec](spec.md) · [Design](design.md)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 为 Conflux eSpace 主网和测试网提供 ERC-20 allowance 查询与标准授权交易准备能力，支持设置、调整和撤销授权。
@@ -7,9 +9,6 @@
 **Architecture:** 在 Service 层新增独立的 `ApprovalService`，通过只读 RPC 读取 allowance、估算标准 `approve` 交易并生成钱包请求。将原 TransferService 的原生余额和交易费用估算抽取为共享辅助函数，MCP 层新增两个只读工具并保持现有转账入口兼容。
 
 **Tech Stack:** Go 1.25+、官方 MCP Go SDK、go-ethereum ABI/RPC、`math/big` 整数运算、Streamable HTTP。
-
-**Spec:** `docs/iterations/004-erc20-approvals/spec.md`
-**Design:** `docs/iterations/004-erc20-approvals/design.md`
 
 ## Global Constraints
 
@@ -319,10 +318,10 @@ Run: `git diff --check`
 Run: `git status --short --branch`
 Expected: 无空白错误，除功能分支外没有未预期文件。
 
-- [ ] **Step 3: 创建 PR**
+- [x] **Step 3: 创建 [PR #11](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/11)**
 
-PR 标题使用 `feat: add ERC-20 approval management`。合并时保留 GitHub 默认的 squash 标题，或在自定义 squash 标题中加入 GitHub 分配的实际 PR 编号，确保最终 `main` 提交带有 `(#PR)`。
+[CI](https://github.com/Conflux-Chain/conflux-mcp-defi/actions/runs/50786835710) 通过。模拟测试、两网只读核验和未验证项见 [Spec 验收记录](spec.md#验收记录)。
 
-- [ ] **Step 4: 用户评审和验收**
+- [x] **Step 4: 用户评审和验收**
 
-提供 PR 链接、CI 链接、模拟测试结果、真实只读核验结果和未验证项。用户批准 PR 和验收结果后才合并，合并后确认 `main` 的最终提交标题包含对应的 `(#PR)`。
+用户确认后已 squash 合入 `main`。提交标题保留了 `(#11)`，本地和远端功能分支已清理。

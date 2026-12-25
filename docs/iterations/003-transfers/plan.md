@@ -29,6 +29,4 @@
 
 ## 验收记录
 
-实现完成后在 [Spec](spec.md) 增加验收记录，分别列出模拟测试、真实 RPC 只读验证、未验证项和限制。提交 PR 供用户评审，用户批准 PR 和验收结果后再合并。
-
-任务 1 至任务 8 已完成，验收结果见 [Spec](spec.md#验收记录)。
+任务 1 至 8 已完成，[PR #10](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/10) 经用户评审后合并。模拟测试、真实 RPC 只读验证和未验证项见 [Spec 验收记录](spec.md#验收记录)。

@@ -1,6 +1,6 @@
 # 005 · Swappi 兑换与通用交易结果核验实施计划
 
-已确认 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
+已完成 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
 
 > 执行时使用 `superpowers:executing-plans` 逐项推进，用复选框记录进度。
 
@@ -188,5 +188,5 @@ git diff --check
 ```
 
 - [x] 同步 `README.md` 功能表，保持现有快速启动和测试入口精简。提交 `test: 补充两网兑换与交易核验的只读验收`。对照 Spec 和安全红线自审整个分支。
-- [x] 从 `codex/005-swappi-swap` 向 `main` 创建[草稿 PR #14](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/14)，按[验收记录](../../standards/workflow.md#验收记录)逐项列出模拟和真实网络证据。独立评审、修复及复验结果见 PR。
-- [ ] CI 通过后提交用户评审。用户批准 PR 和验收结果且[合并门禁](../../standards/workflow.md#合并门禁)全部满足后，再 squash 合并。保留 GitHub 默认标题中的 `(#14)`，核对 `main` 提交标题后按流程清理分支。
+- [x] [PR #14](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/14) 按[验收记录](../../standards/workflow.md#验收记录)逐项列出模拟和真实网络证据，以及独立评审、修复和复验结果。
+- [x] 用户评审后确认合并。本地检查和 GitHub CI 均通过，已 squash 合入 `main`。提交标题保留了 `(#14)`，本地和远端功能分支已清理。
