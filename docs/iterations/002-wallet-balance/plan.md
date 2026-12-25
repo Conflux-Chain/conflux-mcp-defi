@@ -2,7 +2,7 @@
 
 已完成 · 2026-12-21 · [Spec](spec.md) · [技术设计](design.md)
 
-已改用 Scan。本轮用一个 PR 交付，各代码任务连同对应测试单独提交。
+本轮改用 Scan。[PR #7](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/7) 交付资产总览，[PR #8](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/8) 补强数据校验。两者均已合并。
 
 | 顺序 | 任务 | 主要验证 | 进度 |
 |---|---|---|---|
@@ -15,4 +15,4 @@
 | 7 | 本地回归与自审 | `go test -race -count=1 ./...`、构建、既有白名单回归 | 完成 |
 | 8 | 通过 MCP 客户端执行两网真实只读验证 | 对照 Scan 核对持仓和价格，记录网络、查询时间、估值覆盖与未验证项 | 完成 |
 
-在 PR 中对照 [Spec 验收标准](spec.md#验收标准)逐项记录结果，按[验收记录](../../standards/workflow.md#验收记录)区分模拟测试和真实网络验证，提交用户评审与验收。
+模拟测试、两网只读验证和未验证项见 [Spec 验收记录](spec.md#验收记录)。

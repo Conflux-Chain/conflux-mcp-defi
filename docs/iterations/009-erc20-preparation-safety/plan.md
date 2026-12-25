@@ -1,6 +1,6 @@
 # 009 · ERC-20 交易准备安全检查实施计划
 
-已确认 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
+已完成 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
 
 > 默认使用 `superpowers:executing-plans` 在当前会话逐项执行。用户选择分派时使用 `superpowers:subagent-driven-development`。完成一步勾选一步。
 
@@ -164,4 +164,4 @@ git diff --check
 
 - [x] 已自审并完成独立评审。补测目标模拟超时，隐藏实网测试中的上游错误详情，独立复核零额度授权。两网均已复验。
 - [x] 已提交 [PR #18](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/18)，按[验收记录](../../standards/workflow.md#验收记录)列出版本、命令、网络、区块和逐项结果，区分模拟与实网样本并说明未验证项。
-- [ ] 用户批准 PR 和验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并，核对 `main` 提交标题中的 `(#18)` 和对应链接，再同步和清理分支。
+- [x] CI 通过，用户确认后已 squash 合入 `main`。提交标题保留了 `(#18)`，本地和远端功能分支已清理。

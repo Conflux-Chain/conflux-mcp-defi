@@ -1,6 +1,6 @@
 # 006 · WallFreeX 接入及跨 DEX 比价实施计划
 
-已确认 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
+已完成 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
 
 > 执行时使用 `superpowers:executing-plans`，按任务勾选进度。若用户选择分派任务，改用 `superpowers:subagent-driven-development`。
 
@@ -387,9 +387,9 @@ go test -tags=integration -count=1 -v ./...
 git diff --check
 ```
 
-- [x] 提交 `test: 补充两网 WallFreeX 兑换和跨平台比价只读验收`。对照 Spec、架构和安全约束自审整个分支，从 `codex/006-wallfreex-swap` 向 `main` 创建[草稿 PR #15](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/15)。
+- [x] 提交 `test: 补充两网 WallFreeX 兑换和跨平台比价只读验收`。对照 Spec、架构和安全约束自审整个分支，从 `codex/006-wallfreex-swap` 向 `main` 创建 [PR #15](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/15)。
 - [x] 在 PR 中按[验收记录](../../standards/workflow.md#验收记录)列明版本、环境和 13 项验收结果，区分模拟与两网只读证据。独立评审、修复及复验结果见 PR。
-- [ ] CI 通过后交用户评审。用户批准 PR 和验收结果，且[合并门禁](../../standards/workflow.md#合并门禁)全部满足后再 squash 合并。保留标题末尾的 `(#15)`，核对 `main` 提交标题，按[分支流程](../../standards/workflow.md#分支生命周期)清理。
+- [x] CI 通过，用户确认后已 squash 合入 `main`。提交标题保留了 `(#15)`，本地和远端功能分支已清理。
 
 ## 验收对照
 

@@ -1,6 +1,6 @@
 # 007 · PoS Pool 与资产总览实施计划
 
-已确认 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
+已完成 · [Spec](spec.md) · [Design](design.md) · [迭代流程](../../standards/workflow.md)
 
 > 默认使用 `superpowers:executing-plans` 在当前会话逐项执行。若用户选择分派任务，改用 `superpowers:subagent-driven-development`。完成一步勾选一步。
 
@@ -269,7 +269,7 @@ git diff --check
 
 - [x] 提交 `test: 补充 PoS Pool 和资产总览两网只读验收`。自审整个分支，从 `codex/007-pos-pool` 向 `main` 创建草稿 PR。
 - [x] 在 [PR #16](https://github.com/Conflux-Chain/conflux-mcp-defi/pull/16) 按[验收记录](../../standards/workflow.md#验收记录)逐项列出版本、环境、命令、区块或历史交易哈希、结果与证据。分开记录模拟、两网只读和未验证项。完成独立评审、修复、复验及 CI 后交用户评审。
-- [ ] 用户批准 PR 和验收结果且满足[合并门禁](../../standards/workflow.md#合并门禁)后 squash 合并。保留 GitHub 默认标题末尾的真实 PR 编号，核对 `main` 上的提交标题和链接后按[分支流程](../../standards/workflow.md#分支生命周期)清理。
+- [x] CI 通过，用户确认后已 squash 合入 `main`。提交标题保留了 `(#16)`，本地和远端功能分支已清理。
 
 ## 验收对照
 
