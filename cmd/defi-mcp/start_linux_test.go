@@ -50,7 +50,7 @@ func TestStartScript(t *testing.T) {
 
 	// Keep background DEX warmups off public RPC endpoints.
 	env := slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(s, "DEFI_MCP_") })
-	for _, key := range []string{"RPC_MAINNET", "RPC_TESTNET", "CORE_RPC_MAINNET", "WALLFREEX_QUOTE"} {
+	for _, key := range []string{"RPC_MAINNET", "RPC_TESTNET", "CORE_RPC_MAINNET", "CORE_RPC_TESTNET", "WALLFREEX_QUOTE"} {
 		env = append(env, "DEFI_MCP_"+key+"_URL=http://127.0.0.1:1")
 	}
 	env = append(env, "PATH="+caller+":"+os.Getenv("PATH"), "PULL_EXIT=0")

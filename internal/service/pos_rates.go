@@ -35,6 +35,10 @@ func posPoolRate(p pospool.Pool, es pospool.Rate, core pospool.CoreRate) (Annual
 		v := formatRat(new(big.Rat).SetFrac(num, den), 2)
 		annual = AnnualizedRate{Percent: &v, Kind: "apy", FeeBasis: "gross"}
 	}
+	// Nucleon and SHUI expose their Core bridge's mapped address on eSpace.
+	if es.MappedBridge != core.MappedBridge {
+		return annual, nil
+	}
 	share := big.NewRat(1, 1)
 	apply := func(n *big.Int, den int64) bool {
 		if n == nil || n.Sign() < 0 || n.Cmp(big.NewInt(den)) > 0 {

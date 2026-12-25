@@ -16,6 +16,13 @@ import (
 const (
 	Standard = "standard"
 	Liquid   = "liquid"
+
+	abcPool     = "0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437"
+	phxV2Pool   = "0xa11ad495c3bf53c19368313a894ba49bc26e7f92"
+	nucleonPool = "0x808f81acc4618a05c8253a7b41240468c08cd64c"
+	shuiPool    = "0x1858a8d367e69cd9e23d0da4169885a47f05f1be"
+	test5Pool   = "0x102e78b92be30e94203adf676f50563cbe3a5525"
+	test6Pool   = "0x1e91e86c7f48ddab885d0f21b2f83965a549e233"
 )
 
 var multicall = common.HexToAddress("0xeff0078910f638cd81996cc117bccd3edf2b072f")
@@ -47,19 +54,17 @@ func Pools(chainID int) ([]Pool, error) {
 	var pools []Pool
 	switch chainID {
 	case 1030:
-		const ccfx = "0xa11ad495c3bf53c19368313a894ba49bc26e7f92"
-		const scfx = "0x1858a8d367e69cd9e23d0da4169885a47f05f1be"
 		pools = []Pool{
 			standard("PHX V1", "0x3cbc6F7D406fe9701573FE6DdF28f4F17b5d46A3"),
-			standard("ABC", "0xb6Eb7AA86f3886b6eDc0fC1C826221b1fb26e437"),
-			liquid("PHX V2", ccfx, "cCFX", ccfx),
-			liquid("Nucleon", "0x808f81acc4618a05c8253a7b41240468c08cd64c", "xCFX", "0x889138644274a7dc602f25a7e7d53ff40e6d0091"),
-			liquid("SHUI", scfx, "sCFX", scfx),
+			standard("ABC", abcPool),
+			liquid("PHX V2", phxV2Pool, "cCFX", phxV2Pool),
+			liquid("Nucleon", nucleonPool, "xCFX", "0x889138644274a7dc602f25a7e7d53ff40e6d0091"),
+			liquid("SHUI", shuiPool, "sCFX", shuiPool),
 		}
 	case 71:
 		pools = []Pool{
-			standard("e-test5", "0x102e78b92Be30e94203Adf676f50563cbe3A5525"),
-			standard("e-test6", "0x1E91e86C7f48DDAB885d0f21b2F83965a549E233"),
+			standard("e-test5", test5Pool),
+			standard("e-test6", test6Pool),
 		}
 	default:
 		return nil, errors.New("unsupported chainId")

@@ -170,6 +170,9 @@ func (r *RPC) aggregate(data []byte) ([]byte, error) {
 				return nil, err
 			}
 			item.ReturnData = buf
+			if bytes.Equal(selector, crypto.Keccak256([]byte("poolAPY()"))[:4]) && call.Target == common.HexToAddress("0x1858a8d367e69cd9e23d0da4169885a47f05f1be") {
+				item.ReturnData = words(1000)
+			}
 			if v := r.PoolRewards[call.Target]; v != nil && bytes.Equal(selector, crypto.Keccak256([]byte("userInterest(address)"))[:4]) {
 				item.ReturnData = word(v)
 			}
@@ -212,8 +215,18 @@ func (r *RPC) read(sel []byte) ([]byte, error) {
 		return words(10), nil
 	case is("poolAPY()"):
 		return words(734), nil
-	case is("userShareRatio()"):
+	case is("userShareRatio()"), is("_userShareRatio()"):
 		return words(10000), nil
+	case is("poolUserShareRatio()"):
+		// The eSpace test pools expose this value but do not use it for payouts.
+		return words(9600), nil
+	case is("getBridge()"):
+		if r.Fault == "wrongBridge" {
+			return words(1), nil
+		}
+		return common.HexToHash("0x374122b3c179586c704e666f11a0001ea42f33cb").Bytes(), nil
+	case is("mappedsCFXBridge()"):
+		return common.HexToHash("0xb64e786a92cc630ac3dc4ee9f1e2426e7636719a").Bytes(), nil
 	case is("userInterest(address)"):
 		if r.Rewards != nil {
 			return word(r.Rewards), nil

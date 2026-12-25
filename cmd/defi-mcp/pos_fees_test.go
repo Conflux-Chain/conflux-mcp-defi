@@ -1,0 +1,187 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/infra/pospool"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/service"
+	"github.com/Conflux-Chain/conflux-mcp-defi/internal/testutil/postest"
+)
+
+// Core fixtures are keyed by the actual CIP-37 target and full calldata.
+func feeEndpoint(t *testing.T, chain string, calls map[string]map[string]string, share *atomic.Int64) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     int
+			Method string
+			Params []json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		var res any
+		switch req.Method {
+		case "cfx_getStatus":
+			res = map[string]string{"chainId": chain}
+		case "cfx_epochNumber":
+			if len(req.Params) != 1 || string(req.Params[0]) != `"latest_state"` {
+				t.Error("expected executed epoch")
+			}
+			res = "0x123"
+		case "cfx_call":
+			var tx map[string]string
+			if len(req.Params) != 2 || string(req.Params[1]) != `"0x123"` || json.Unmarshal(req.Params[0], &tx) != nil || len(tx) != 2 {
+				t.Error("unexpected Core call or epoch")
+				return
+			}
+			if chain == "0x405" && !strings.HasPrefix(tx["to"], "cfx:") || chain == "0x1" && !strings.HasPrefix(tx["to"], "cfxtest:") {
+				t.Error("cross-network Core call", tx["to"])
+				return
+			}
+			res = "0x"
+			if value, ok := calls[tx["to"]][tx["data"]]; ok {
+				res = value
+				if value == "dynamic" {
+					res = fmt.Sprintf("0x%064x", share.Load())
+				}
+			}
+		default:
+			t.Error("unexpected Core request", req.Method)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+func TestPoolFeesOverMCP(t *testing.T) {
+	const nuc = "cfx:acakvnnpzed6720rpx0t3ehxbmhccpj6u6hfyfr390"
+	const shui = "cfx:acartdey6kjc3up335e0cuxw18cyd1wp864vnc52z5"
+	const test5 = "cfxtest:achx63zxc0zvxt0cc973k2gftd078cz9bjjzaxn63r"
+	addr := func(s string) string { return common.HexToHash(s).Hex() }
+	word := func(n int) string { return fmt.Sprintf("0x%064x", n) }
+	for _, fault := range []string{"dynamic", "wrongBridge", "extraPool", "badOffset", "zeroShare", "wrongChain", "wrongTarget", "badBase", "badFee", "missing", "empty"} {
+		t.Run(fault, func(t *testing.T) {
+			var share atomic.Int64
+			mainCalls := map[string]map[string]string{
+				nuc: {
+					"0x3e7321b5": addr("0x808f81acc4618a05c8253a7b41240468c08cd64c"),
+					"0x231da72f": addr("0x889138644274a7dc602f25a7e7d53ff40e6d0091"),
+					"0x5c4150c7": addr("0x374122b3c179586c704e666f11a0001ea42f33cb"),
+					"0xf586c6d9": word(32) + word(1)[2:] + addr("0x8515d9c04967eac70db5ff8043293d3a13fc5b2e")[2:],
+					"0x67a1aa4f": "dynamic",
+				},
+				shui: {
+					"0x840d89ec": addr("0x1858a8d367e69cd9e23d0da4169885a47f05f1be"),
+					"0xf4876501": addr("0x8d231f47db216d55bfa1bccb6402716f6715b1d4"),
+					"0xc11a5630": word(1_000_000_000), "0xeaf4ccdc": word(100_000_000),
+				},
+				"cfx:acgwgh4h5pu04zr9yg8p03acsf10sfrv4umctj7skd": {
+					"0xbd0b2dad" + addr("0x80d78c94e2502cc199cec9614272bf8541de4cf7")[2:]: "dynamic",
+				},
+			}
+			testCalls := map[string]map[string]string{
+				test5: {"0x47608ec7": addr("0x102e78b92be30e94203adf676f50563cbe3a5525"), "0x1755ff21": addr("0x8979d09b0bf7c1e9cb291d496110619ff893240c")},
+				"cfxtest:accckvnxr8p739x77prmeyfwgn0p80nbb69zbcmkyr": {
+					"0x47608ec7": addr("0x1e91e86c7f48ddab885d0f21b2f83965a549e233"), "0x1755ff21": addr("0x8a2321ac3e04a707e7f87e820c2bca6a0ff76435"),
+				},
+				"cfxtest:ace1xye5bt56d4snfesyw2jupgt9ve3ebughhj8z1p": {
+					"0xbd0b2dad" + addr("0x8f3e66b315ab19bec217fb94e0c578eddf0abf0a")[2:]: "dynamic",
+				},
+				"cfxtest:acfcgjrph2cmsb9h9b9jedbn3kza975egytnzew4xr": {
+					"0xbd0b2dad" + addr("0x8424c5736f99dcfe7deb1aa250b232eccf59610f")[2:]: word(9000),
+				},
+			}
+			chain := "0x1"
+			mainFees := map[string]any{"Nucleon": "10", "SHUI": "19", "PHX V1": nil}
+			testFees := map[string]any{"e-test5": "10", "e-test6": "10"}
+			switch fault {
+			case "wrongBridge":
+				mainFees["Nucleon"] = nil
+			case "extraPool":
+				mainCalls[nuc]["0xf586c6d9"] = word(32) + word(2)[2:] + addr("0x8515d9c04967eac70db5ff8043293d3a13fc5b2e")[2:] + word(1)[2:]
+				mainFees["Nucleon"] = nil
+			case "badOffset":
+				mainCalls[nuc]["0xf586c6d9"] = word(64) + mainCalls[nuc]["0xf586c6d9"][66:]
+				mainFees["Nucleon"] = nil
+			case "zeroShare":
+				mainCalls[nuc]["0x67a1aa4f"] = word(0)
+				mainFees["Nucleon"] = nil
+			case "wrongChain":
+				chain = "0x405"
+				testFees["e-test5"], testFees["e-test6"] = nil, nil
+			case "wrongTarget":
+				testCalls[test5]["0x1755ff21"] = word(1)
+				testFees["e-test5"] = nil
+			case "badBase":
+				mainCalls[shui]["0xc11a5630"] = word(0)
+				mainFees["SHUI"] = nil
+			case "badFee":
+				mainCalls[shui]["0xeaf4ccdc"] = word(1_000_000_001)
+				mainFees["SHUI"] = nil
+			case "missing":
+				delete(mainCalls[shui], "0xeaf4ccdc")
+				mainFees["SHUI"] = nil
+			case "empty":
+				testFees["e-test5"] = nil
+			}
+			mainURL := feeEndpoint(t, "0x405", mainCalls, &share)
+			testURL := feeEndpoint(t, chain, testCalls, &share)
+			core, err := pospool.NewCoreClient(mainURL, testURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer core.Close()
+			es := &postest.RPC{Fault: fault}
+			session, ctx, closeSession := servicesMCPClient(t, newHandlerWithPoS(nil, nil, nil, nil, nil, service.NewPoSService(es, core)))
+			defer closeSession()
+			check := func(id int, want map[string]any) {
+				t.Helper()
+				list := callMCPTool(t, ctx, session, "list_pos_pools", map[string]int{"chainId": id})
+				for _, raw := range list["pools"].([]any) {
+					p := raw.(map[string]any)
+					name := p["name"].(string)
+					if expected, ok := want[name]; ok {
+						if value, exists := p["serviceFeePercent"]; !exists || value != expected {
+							t.Errorf("%s fee=%v want %v", name, value, expected)
+						}
+						delete(want, name)
+					}
+					annual, exists := p["annualizedRate"].(map[string]any)["percent"]
+					if !exists || ((name == "Nucleon" || name == "SHUI") && annual != nil) || (id == 71 && annual != "7.34") {
+						t.Errorf("%s unexpected annualized rate %v", name, annual)
+					}
+				}
+				if len(want) != 0 {
+					t.Fatal("missing pools", want)
+				}
+			}
+			share.Store(9000)
+			check(1030, mainFees)
+			check(71, testFees)
+			if fault == "dynamic" {
+				share.Store(9123)
+				check(1030, map[string]any{"Nucleon": "8.77", "SHUI": "17.893"})
+				check(71, map[string]any{"e-test5": "8.77", "e-test6": "10"})
+				share.Store(10000)
+				check(1030, map[string]any{"Nucleon": "0", "SHUI": "10"})
+				check(71, map[string]any{"e-test5": "0", "e-test6": "10"})
+				share.Store(10001)
+				check(1030, map[string]any{"Nucleon": nil, "SHUI": nil})
+				check(71, map[string]any{"e-test5": nil, "e-test6": "10"})
+			}
+		})
+	}
+}
