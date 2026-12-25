@@ -72,7 +72,7 @@ func TestPoolFeesOverMCP(t *testing.T) {
 	const test5 = "cfxtest:achx63zxc0zvxt0cc973k2gftd078cz9bjjzaxn63r"
 	addr := func(s string) string { return common.HexToHash(s).Hex() }
 	word := func(n int) string { return fmt.Sprintf("0x%064x", n) }
-	for _, fault := range []string{"dynamic", "wrongBridge", "extraPool", "badOffset", "zeroShare", "wrongChain", "wrongTarget", "badBase", "badFee", "missing", "empty"} {
+	for _, fault := range []string{"dynamic", "wrongBridge", "extraPool", "badOffset", "zeroLocalShare", "wrongChain", "wrongTarget", "badBase", "badFee", "zeroBridgeFee", "missing", "empty"} {
 		t.Run(fault, func(t *testing.T) {
 			var share atomic.Int64
 			mainCalls := map[string]map[string]string{
@@ -116,9 +116,9 @@ func TestPoolFeesOverMCP(t *testing.T) {
 			case "badOffset":
 				mainCalls[nuc]["0xf586c6d9"] = word(64) + mainCalls[nuc]["0xf586c6d9"][66:]
 				mainFees["Nucleon"] = nil
-			case "zeroShare":
-				mainCalls[nuc]["0x67a1aa4f"] = word(0)
-				mainFees["Nucleon"] = nil
+			case "zeroBridgeFee":
+				mainCalls[shui]["0xeaf4ccdc"] = word(0)
+				mainFees["SHUI"] = "10"
 			case "wrongChain":
 				chain = "0x405"
 				testFees["e-test5"], testFees["e-test6"] = nil, nil
@@ -134,7 +134,7 @@ func TestPoolFeesOverMCP(t *testing.T) {
 			case "missing":
 				delete(mainCalls[shui], "0xeaf4ccdc")
 				mainFees["SHUI"] = nil
-			case "empty":
+			case "empty", "zeroLocalShare":
 				testFees["e-test5"] = nil
 			}
 			mainURL := feeEndpoint(t, "0x405", mainCalls, &share)
@@ -172,6 +172,12 @@ func TestPoolFeesOverMCP(t *testing.T) {
 			check(1030, mainFees)
 			check(71, testFees)
 			if fault == "dynamic" {
+				share.Store(0)
+				check(1030, map[string]any{"Nucleon": nil, "SHUI": nil})
+				check(71, map[string]any{"e-test5": nil, "e-test6": "10"})
+				share.Store(1)
+				check(1030, map[string]any{"Nucleon": "99.99", "SHUI": "99.991"})
+				check(71, map[string]any{"e-test5": "99.99", "e-test6": "10"})
 				share.Store(9123)
 				check(1030, map[string]any{"Nucleon": "8.77", "SHUI": "17.893"})
 				check(71, map[string]any{"e-test5": "8.77", "e-test6": "10"})

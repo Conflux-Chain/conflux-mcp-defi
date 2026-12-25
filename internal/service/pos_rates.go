@@ -40,14 +40,16 @@ func posPoolRate(p pospool.Pool, es pospool.Rate, core pospool.CoreRate) (Annual
 		return annual, nil
 	}
 	share := big.NewRat(1, 1)
-	apply := func(n *big.Int, den int64) bool {
-		if n == nil || n.Sign() < 0 || n.Cmp(big.NewInt(den)) > 0 {
+	apply := func(n *big.Int, min, den int64) bool {
+		if n == nil || n.Cmp(big.NewInt(min)) < 0 || n.Cmp(big.NewInt(den)) > 0 {
 			return false
 		}
 		share.Mul(share, new(big.Rat).SetFrac(n, big.NewInt(den)))
 		return true
 	}
-	if !apply(core.Share, 10000) || !apply(core.BridgeShare, 1_000_000_000) || (p.Type == pospool.Standard && !apply(es.Share, 10000)) {
+	// Pool user shares must be positive. A bridge's remainder is base minus its fee.
+	if !apply(core.Share, 1, 10000) || !apply(core.BridgeShare, 0, 1_000_000_000) ||
+		(p.Type == pospool.Standard && !apply(es.Share, 1, 10000)) {
 		return annual, nil
 	}
 	fee := new(big.Rat).Sub(big.NewRat(1, 1), share)

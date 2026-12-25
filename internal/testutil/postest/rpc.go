@@ -216,6 +216,9 @@ func (r *RPC) read(sel []byte) ([]byte, error) {
 	case is("poolAPY()"):
 		return words(734), nil
 	case is("userShareRatio()"), is("_userShareRatio()"):
+		if r.Fault == "zeroLocalShare" && is("_userShareRatio()") {
+			return words(0), nil
+		}
 		return words(10000), nil
 	case is("poolUserShareRatio()"):
 		// The eSpace test pools expose this value but do not use it for payouts.
