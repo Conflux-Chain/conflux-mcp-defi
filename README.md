@@ -53,7 +53,10 @@
 |---|---|
 | 默认回归 | `go test ./...` |
 | 默认回归及数据竞争检测 | `go test -race -count=1 ./...` |
+| 本地 MCP 并发与上游故障测试 | `go test -count=1 -timeout=6m -v ./cmd/defi-mcp -run '^TestMCPLoad' -args -mcp-load` |
 | 主网及测试网只读集成测试 | `go test -tags=integration -count=1 -v ./...` |
+
+[#23 压测](https://github.com/Conflux-Chain/conflux-mcp-defi/issues/23)仅使用本机模拟上游。默认回归运行小样本，加 `-mcp-load` 后跑完整场景。模拟上游每次 HTTP 请求等待 2 ms，故障阶段分别耗尽配额、返回 503 或等待客户端超时。完整压测将测试进程的 HTTP 空闲连接上限设为每个主机 256、总计 512，避免本机端口耗尽。
 
 [CI](.github/workflows/ci.yml) 检查格式和模块一致性，执行静态分析、默认测试（含数据竞争检测）及构建。
 
