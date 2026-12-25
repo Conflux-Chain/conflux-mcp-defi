@@ -149,36 +149,10 @@ func TestCalc(t *testing.T) {
 
 ### 7. 命令、报告和重跑
 
-- [ ] 在 `report_test.go`、`cmd/defi-eval/config_test.go` 和 `cmd/defi-eval/main_test.go` 测配置优先级、完整配对、单题重跑、缺项、零分母及离线重算。运行 `go test ./internal/eval ./cmd/defi-eval -run 'Test(Report|Config|Command)' -count=1`。
-- [ ] 新建 `report.go`、`cmd/defi-eval/main.go`、`cmd/defi-eval/config.go`。按[配置规范](../../standards/go-configuration.md)在根目录 `.env.example` 单列评测专用的 `DEFI_EVAL_BASE_URL`、`DEFI_EVAL_MODEL`、`DEFI_EVAL_API_KEY`。仅真实模型运行读取配置。验证环境覆盖、空值、占位值、错误 URL、不可读文件及原服务无评测配置时照常启动。
-- [ ] 在 `run/eval/` 下按运行编号保存清单、脱敏记录和报告，清单包括模型及参数、服务提交、样本和评分版本、基准时间和资源上限。按 [Spec](spec.md#评分与报告)统计，报告可定位到单次失败。试跑、重跑、缺项和正式结果分别保存。
-- [ ] 按[命令表](#8-验收与-pr)接通预览、试跑、正式运行、单题重跑和重评分。用模拟模型从命令入口执行全量矩阵。验证 36 对、72 条唯一记录。故意加入失败、缺失用量与样本缺项，检查配对数、排除原因及成本。断网且无密钥时仍可重新评分。复跑测试，提交 `feat: 输出对照报告并支持单题重跑和离线评分`。
-
-<details><summary>配对筛选与报告断言</summary>
-
-```go
-type Outcome struct { Run Record; Result Verdict }
-func comparable(o Outcome) bool {
-    if !o.Result.Passed || o.Run.Status != "finished" || len(o.Run.Attempts) == 0 { return false }
-    for _, a := range o.Run.Attempts {
-        if _, ok := knownTokens(a.Usage); !ok { return false }
-    }
-    return true
-}
-
-func TestReportPair(t *testing.T) {
-    n := int64(7)
-    attempt := Attempt{Usage:Usage{Input:&n, Output:&n}}
-    a := Outcome{Record{Status:"finished", Attempts:[]Attempt{attempt}}, Verdict{Passed:true}}
-    b := a
-    b.Run.Attempts = []Attempt{attempt, {}}
-    if !comparable(a) || comparable(b) { t.Fatal("incomplete cost included") }
-}
-```
-
-只比较同一题、轮次和样本版本且双方都符合条件的配对。失败和用量未知的执行仍保留在各组明细中。已知用量逐项累计，缺失处标未知。
-
-</details>
+- [x] 用[配置测试](../../../cmd/defi-eval/config_test.go)、[命令测试](../../../cmd/defi-eval/main_test.go)和[报告测试](../../../internal/eval/report_test.go)覆盖环境变量优先级、错误配置、配对统计、零分母、缺项和中断。运行 `go test -race ./internal/eval ./cmd/defi-eval -run 'Test(Report|Config|Command)' -count=1`。
+- [x] [main.go](../../../cmd/defi-eval/main.go) 接通[命令表](#8-验收与-pr)中的入口，支持 `score -run <运行编号>`。按[配置规范](../../standards/go-configuration.md)在 [.env.example](../../../.env.example) 单列评测配置，只有试跑和正式运行（含单题重跑）通过 [config.go](../../../cmd/defi-eval/config.go) 读取。原服务无需评测配置。
+- [x] [archive.go](../../../internal/eval/archive.go) 在 `run/eval/` 下分开保存试跑、全量运行和单题重跑。清单记录模型参数、服务提交、样本和评分版本、网络、数据来源、基准时间及资源上限。逐次保存脱敏记录，重评另存报告。
+- [x] [report.go](../../../internal/eval/report.go) 和 [markdown.go](../../../internal/eval/markdown.go) 按 [Spec](spec.md#评分与报告) 生成 JSON 和中文报告。用本机模拟模型跑完 36 对、72 次执行，核对故意答错、用量缺失和缺少记录时的判定与成本。关闭模拟模型、清空密钥后，离线重评的 JSON 与原报告逐字节一致。待评审后提交 `feat: 输出对照报告并支持单题重跑和离线评分`。
 
 ### 8. 验收与 PR
 
