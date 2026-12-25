@@ -211,9 +211,9 @@ func (f *loadFixture) usage(t *testing.T, k loadKey, outage string, n int) strin
 	want := map[string]loadCount{}
 	switch k.tool {
 	case loadPools:
-		want["espace"], want["core"] = loadCount{3, 7}, loadCount{21, 0}
+		want["espace"], want["core"] = loadCount{3, 7}, loadCount{3, 19}
 		if k.id == 71 {
-			want["espace"], want["core"] = loadCount{3, 4}, loadCount{8, 0}
+			want["espace"], want["core"] = loadCount{3, 4}, loadCount{3, 6}
 		}
 		if outage == "core" || outage == "espace" {
 			want[outage] = loadCount{1, 0}

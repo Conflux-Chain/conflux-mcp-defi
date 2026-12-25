@@ -1,4 +1,4 @@
-// Package postest emulates eSpace at a fixed block for PoS integration tests.
+// Package postest provides eSpace and Core Space fixtures for PoS tests.
 package postest
 
 import (
@@ -187,6 +187,11 @@ func (r *RPC) aggregate(data []byte) ([]byte, error) {
 		}
 		results = append(results, item)
 	}
+	return PackResults(results)
+}
+
+// PackResults encodes the Multicall3 response for both networks' test servers.
+func PackResults(results []rpc.Result3) ([]byte, error) {
 	a, err := abi.JSON(strings.NewReader(`[{"type":"function","name":"read","outputs":[{"type":"tuple[]","components":[{"name":"success","type":"bool"},{"name":"returnData","type":"bytes"}]}]}]`))
 	if err != nil {
 		return nil, err
