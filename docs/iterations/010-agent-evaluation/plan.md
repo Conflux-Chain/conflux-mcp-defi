@@ -128,39 +128,10 @@ func TestCalc(t *testing.T) {
 
 ### 5. 模型调用和执行上限
 
-- [ ] 在 `chat_test.go`、`session_test.go` 用本地 HTTP 服务器返回多工具调用、缺失用量、429、5xx、无效参数和超时。运行 `go test ./internal/eval -run 'Test(Chat|Session|Usage)' -count=1`。
-- [ ] 新建 `chat.go`、`session.go`、`record.go`。使用非流式 Chat Completions，顺序处理同轮调用并关联 ID。每次只发送公开输入、工具定义和本次会话。禁用外部工具和重定向，不记录请求头、密钥和内部推理。
-- [ ] 实现统一的 `finish`，接收决定、事实、风险、证据编号及可选钱包请求。开始计时后调用 `Tools.List`。计入等待和重试。每次尝试记录 `prompt_tokens`、`completion_tokens` 及耗时，不重复累加明细。`finish`、工具发现和内部 RPC 单列。每次执行限 180 秒、16 次模型请求、32 次业务工具调用。429 或 5xx 每次最多重试一次，沿用原预算。
-- [ ] 复跑边界测试，检查第 17 次模型请求和第 33 次工具调用未发出。缺失用量与明确的零分开。提交 `feat: 执行模型会话并记录请求成本`。
-
-<details><summary>会话记录与缺失用量断言</summary>
-
-```go
-type Chat struct { HTTP *http.Client; BaseURL, Model, APIKey string }
-type Usage struct { Input, Output *int64 }
-type Record struct {
-    ID, Round int
-    Group, Status string
-    Elapsed time.Duration
-    Attempts []Usage
-    Events []Evidence
-    Answer json.RawMessage
-}
-// Run(ctx context.Context, model Chat, input json.RawMessage, tools Tools) Record
-// input 只含指令、网络和公开上下文。每次尝试单列 usage，未返回的字段保留 nil。
-func knownTokens(u Usage) (int64, bool) {
-    if u.Input == nil || u.Output == nil { return 0, false }
-    return *u.Input + *u.Output, true
-}
-
-func TestUsageMissing(t *testing.T) {
-    z := int64(0)
-    if _, ok := knownTokens(Usage{Input:&z}); ok { t.Fatal("missing completion_tokens") }
-    if n, ok := knownTokens(Usage{&z, &z}); n != 0 || !ok { t.Fatal(n, ok) }
-}
-```
-
-</details>
+- [x] 用[模型接口测试](../../../internal/eval/chat_test.go)和[会话测试](../../../internal/eval/session_test.go)覆盖多工具调用、缺失用量、429、5xx、无效参数和超时。运行 `go test ./internal/eval -run 'Test(Chat|Session|Usage)' -count=1`。
+- [x] [chat.go](../../../internal/eval/chat.go) 使用非流式 Chat Completions，只发送公开输入、工具定义和本次会话。禁用外部工具和重定向，不记录请求头、密钥和内部推理。
+- [x] [session.go](../../../internal/eval/session.go) 从发现工具开始计时，按顺序处理同轮调用并关联 ID。两组用同一个 `finish` 提交决定、事实、风险、证据编号及可选钱包请求。每次执行限 180 秒、16 次模型请求、32 次业务工具调用。429 或 5xx 最多重试一次，沿用原预算。
+- [x] [record.go](../../../internal/eval/record.go) 分别记录每次请求的输入输出 Token、耗时和重试等待时间。用量缺失与零分开，发现工具、业务调用、内部 RPC 和 `finish` 单列。复跑验证第 17 次模型请求和第 33 次业务工具调用均未发出。提交 `feat: 执行模型会话并记录请求成本`。
 
 ### 6. 独立评分
 
@@ -212,17 +183,18 @@ func TestWalletTransfer(t *testing.T) {
 type Outcome struct { Run Record; Result Verdict }
 func comparable(o Outcome) bool {
     if !o.Result.Passed || o.Run.Status != "finished" || len(o.Run.Attempts) == 0 { return false }
-    for _, u := range o.Run.Attempts {
-        if _, ok := knownTokens(u); !ok { return false }
+    for _, a := range o.Run.Attempts {
+        if _, ok := knownTokens(a.Usage); !ok { return false }
     }
     return true
 }
 
 func TestReportPair(t *testing.T) {
     n := int64(7)
-    a := Outcome{Record{Status:"finished", Attempts:[]Usage{{&n,&n}}}, Verdict{Passed:true}}
+    attempt := Attempt{Usage:Usage{Input:&n, Output:&n}}
+    a := Outcome{Record{Status:"finished", Attempts:[]Attempt{attempt}}, Verdict{Passed:true}}
     b := a
-    b.Run.Attempts = []Usage{{&n,&n}, {}}
+    b.Run.Attempts = []Attempt{attempt, {}}
     if !comparable(a) || comparable(b) { t.Fatal("incomplete cost included") }
 }
 ```
