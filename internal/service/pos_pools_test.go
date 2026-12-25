@@ -48,3 +48,52 @@ func TestPoSFees(t *testing.T) {
 		t.Fatal(a, fee)
 	}
 }
+
+func TestPHXV2APY(t *testing.T) {
+	pools, _ := pospool.Pools(1030)
+	for _, tc := range []struct {
+		hourly int64
+		want   string
+	}{
+		{1, "0"}, {5, "0"}, {6, "0.01"}, // either side of 0.005%
+		{114, "0.1"}, {1130, "0.99"}, {1131, "1"},
+		{8482, "7.71"}, {9449, "8.63"}, {10333, "9.47"}, {11389, "10.49"},
+	} {
+		rate, _ := posPoolRate(pools[2], pospool.Rate{}, pospool.CoreRate{Hourly: big.NewInt(tc.hourly)})
+		if rate.Percent == nil || rate.Kind != "apy" || rate.FeeBasis != "gross" {
+			t.Fatalf("hourly %d: unexpected APY metadata %+v", tc.hourly, rate)
+		}
+		if *rate.Percent != tc.want {
+			t.Errorf("hourly %d: got %s, want %s", tc.hourly, *rate.Percent, tc.want)
+		}
+	}
+}
+
+func TestPHXV2HourlyBounds(t *testing.T) {
+	pools, _ := pospool.Pools(1030)
+	for _, hourly := range []*big.Int{nil, big.NewInt(-1), big.NewInt(0), big.NewInt(1_000_000_000), big.NewInt(1_000_000_001)} {
+		core := pospool.CoreRate{Hourly: hourly, Share: big.NewInt(10000), BridgeShare: big.NewInt(900000000)}
+		rate, fee := posPoolRate(pools[2], pospool.Rate{}, core)
+		if rate != (AnnualizedRate{Kind: "unknown", FeeBasis: "unknown"}) || fee == nil || *fee != "10" {
+			t.Errorf("hourly %v: expected unknown APY and independent fee", hourly)
+		}
+	}
+	// Compare the largest valid input with the original exact rational calculation.
+	hours := big.NewInt(8760)
+	num := new(big.Int).Exp(big.NewInt(1_999_999_999), hours, nil)
+	den := new(big.Int).Exp(big.NewInt(1_000_000_000), hours, nil)
+	num.Sub(num, den).Mul(num, big.NewInt(100))
+	want := formatRat(new(big.Rat).SetFrac(num, den), 2)
+	rate, _ := posPoolRate(pools[2], pospool.Rate{}, pospool.CoreRate{Hourly: big.NewInt(999_999_999)})
+	if rate.Percent == nil || *rate.Percent != want {
+		t.Error("APY at upper bound differs from exact rational result")
+	}
+}
+
+func BenchmarkPHXV2Rate(b *testing.B) {
+	pools, _ := pospool.Pools(1030)
+	core := pospool.CoreRate{Hourly: big.NewInt(11389), Share: big.NewInt(10000), BridgeShare: big.NewInt(900000000)}
+	for b.Loop() {
+		posPoolRate(pools[2], pospool.Rate{}, core)
+	}
+}

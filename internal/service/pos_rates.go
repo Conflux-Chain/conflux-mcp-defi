@@ -31,8 +31,14 @@ func posPoolRate(p pospool.Pool, es pospool.Rate, core pospool.CoreRate) (Annual
 		hours := big.NewInt(365 * 24)
 		num := new(big.Int).Exp(new(big.Int).Add(n, base), hours, nil)
 		den := new(big.Int).Exp(base, hours, nil)
-		num.Sub(num, den).Mul(num, big.NewInt(100))
-		v := formatRat(new(big.Rat).SetFrac(num, den), 2)
+		// Round the positive gain to the nearest basis point, ties up.
+		// Dividing directly avoids reducing two very large integers by their GCD.
+		num.Sub(num, den).Mul(num, big.NewInt(10_000))
+		bps, rem := new(big.Int).QuoRem(num, den, new(big.Int))
+		if rem.Lsh(rem, 1).Cmp(den) >= 0 {
+			bps.Add(bps, big.NewInt(1))
+		}
+		v := formatUnits(bps, 2)
 		annual = AnnualizedRate{Percent: &v, Kind: "apy", FeeBasis: "gross"}
 	}
 	// Nucleon and SHUI expose their Core bridge's mapped address on eSpace.
