@@ -70,36 +70,18 @@ func TestPairs(t *testing.T) {
 
 ### 2. 固定上游
 
-- [ ] 在 `snapshot_test.go` 和 `multicall_test.go` 先测错链、错误区块、重复读取、聚合顺序、子调用失败、样本缺失和拒绝写入。运行 `go test ./internal/eval -run 'Test(Snapshot|Multicall)' -count=1`。
-- [ ] 新建 `snapshot.go`、`multicall.go`。按网络、区块哈希或 Core epoch、方法和规范化参数读取，保留调用方。实现本地 eSpace、Core、Scan 和 WallFreeX 路由响应。相对时间按配对起点还原。非法请求返回工具错误，支持范围内的缺项标记整对未验证。
-- [ ] 补齐 `cases/upstreams.json` 的原始数据。核对[普通池样本](../../../cmd/defi-mcp/pos_fees_test.go)、[双平台报价](../../../cmd/defi-mcp/wallfreex_mcp_test.go)和[退款交易](../../../cmd/defi-mcp/transaction_integration_test.go)。不得从 MCP 输出反推答案。历史收据、日志和 Trace 保持原样。
-- [ ] 解出 `aggregate3` 和 `aggregate3Value`，逐项复用单查数据并按 ABI 返回。优先 Multicall3，依赖发起人的模拟直接调用。复跑检查 Batch 的 N 项按 N 次计，Multicall 按一次计并另记子调用。提交 `feat: 在固定区块复现评测上游`。
+- [x] 在 `snapshot_test.go` 和 `multicall_test.go` 先测错链、错误区块、重复读取、聚合顺序、子调用失败、样本缺失和拒绝写入。运行 `go test ./internal/eval -run 'Test(Snapshot|Multicall)' -count=1`。
+- [x] `snapshot.go` 管理读取和计数，`multicall.go` 处理聚合，`fixtures.go`、`pools.go`、`dex.go` 构建样本。按网络、区块哈希或 Core epoch、方法和规范化参数读取，保留调用方。实现本地 eSpace、Core、Scan 和 WallFreeX 路由响应。相对时间按配对起点还原。非法请求返回工具错误，支持范围内的缺项标记整对未验证。
+- [x] 补齐 `cases/upstreams.json` 的原始数据，三份样本同步至 `010.2`。核对[普通池样本](../../../cmd/defi-mcp/pos_fees_test.go)、[双平台报价](../../../cmd/defi-mcp/wallfreex_mcp_test.go)和[退款交易](../../../cmd/defi-mcp/transaction_integration_test.go)。不得从 MCP 输出反推答案。历史收据、日志和 Trace 保持原样。
+- [x] 解出 `aggregate3` 和 `aggregate3Value`，逐项复用单查数据并按 ABI 返回。优先 Multicall3，依赖发起人的模拟直接调用。复跑检查 Batch 的 N 项按 N 次计，Multicall 按一次计并另记子调用。提交 `feat: 在固定区块复现评测上游`。
+
+第 8 题取自主网（`1030`）区块 `162565167` 的[历史交易](https://evm.confluxscan.org/tx/0x64dc523d01f69f1f6ee04397b3ff6f37465e6bb20ffbd5d31c46ed3d5903f9ba)。其余 11 题使用模拟数据。采集与回放分开，测试仅使用本地数据。
 
 <details><summary>匹配键与缺项处理</summary>
 
-```go
-type Key struct { ChainID int; Source, Block, Method, Params string }
-type Snapshot map[Key]json.RawMessage
-var ErrMissing = errors.New("missing fixture")
-// NewSnapshot(c Case, base time.Time) (Snapshot, error) 仅解析公开输入和上游。
-// 调用 Read 前校验方法、网络、参数和查询范围。
-func (s Snapshot) Read(k Key) (json.RawMessage, error) {
-    v, ok := s[k]
-    if !ok { return nil, ErrMissing }
-    return bytes.Clone(v), nil
-}
+`NewSnapshot` 从公开输入和固定上游建立只读索引，单独保存允许的查询范围。每次执行创建独立的 `Reader`。同一对共用基准时间。无效请求返回 `ErrUnsupported`，缺少应有的结果返回 `ErrMissing`，即使客户端忽略该错误，也能从读取记录识别缺项。
 
-func TestSnapshotIsolation(t *testing.T) {
-    k := Key{ChainID: 71, Source: "espace", Method: "eth_chainId"}
-    s := Snapshot{k: json.RawMessage(`"0x47"`)}
-    b, err := s.Read(k)
-    if err != nil { t.Fatal(err) }
-    b[0] = 'x'
-    if !json.Valid(s[k]) { t.Fatal("shared bytes") }
-    k.ChainID = 1030
-    if _, err := s.Read(k); !errors.Is(err, ErrMissing) { t.Fatal(err) }
-}
-```
+实际断言见 [缺失 Trace 与分组隔离](../../../internal/eval/snapshot_test.go) 和 [Multicall 顺序、费用与失败](../../../internal/eval/multicall_test.go)。
 
 </details>
 
