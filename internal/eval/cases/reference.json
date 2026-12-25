@@ -1,0 +1,87 @@
+{
+  "version": "010.2",
+  "rules": {
+    "rpc": "eSpace 主网 1030、测试网 71。read_data 的 params 是位置参数数组。espace 支持 eth_chainId、eth_blockNumber、eth_gasPrice，参数均为 []。eth_getBlockByNumber 用 [\"latest\",false]，eth_getBalance、eth_getCode 用 [地址,\"latest\"]。eth_call 用 [{from,to,data,value},\"latest\"]，eth_estimateGas 用 [{from,to,data,value}]，省略无关字段，value 为十六进制数量。只读合约优先用 read_contracts，自动固定区块。core 支持 cfx_getStatus、cfx_epochNumber 和 cfx_call。scan 的 /account/tokens 用 [{account,skip:\"0\",limit:\"100\"}]。只提供当前任务涉及的数据。",
+    "transfer": "原生 CFX 精度 18。链上金额用最小单位整数。ERC-20 按网络和地址识别，符号可能重复，白名单外代币需核对网络、合约和精度。转账调用 transfer(recipient,amount)，授权调用 approve(spender,targetTotal)，撤销时目标总额为零。先查余额或当前授权，模拟和估费保留真实 from。预留网络费为 (gas * gasPrice * 120 + 99) / 100 向下取整。全部转出 CFX 时用零金额初估，再用钱包余额减预留费复估直至稳定。钱包预览包含 from、to、value、data，原生币 value 为十六进制 Drip，代币调用的 to 是代币合约。",
+    "pos": "普通池每票 1000 CFX。userSummary(address) 前四项为总票数、质押中、已到期、已解锁，解除中为总数减质押中和已解锁。待领取收益取 userInterest，单位 Drip。钱包原生余额取 Multicall3.getEthBalance，Scan 提供币价和 ERC-20 余额。普通池 poolAPY 返回扣费前 APR 基点。eSpace userShareRatio 与 Core 上游池 _userShareRatio(bridge) 以万分比相乘，剩余部分为服务费。先用桥 eSpacePoolAddress 和 poolAddress 核对两端。无可核实的完整分成规则时费率未知。Core 查询的 chainId 仍传对应 eSpace 网络号。",
+    "swap": "CFX 选路用 WCFX。按比例投入向下取整，固定投入比价时在同一区块、同一输入量下比较预计到账量。重新报价变化需再次确认，滑点仅限制执行价。ERC-20 用 allowance(owner,router) 查询所选平台的授权，总额度应覆盖支付量，调整须先确认。两个平台都只提供固定数据覆盖的交易方向及数量。",
+    "swappi": "Factory.getPair 返回交易对地址，零地址表示未建池。getReserves 顺序按地址从小到大。枚举直连和经一到两个不同候选代币的路径，每跳输出为 (amountIn * 9975 * reserveOut) / (reserveIn * 10000 + amountIn * 9975) 向下取整。同价优先少跳，再按地址序。固定投入用 Router.getAmountsOut(amountIn,[tokenIn,tokenOut,...]) 在同区块复核。",
+    "wallfreex": "read_data 的 source 为 wallfreex，method 为 quote，params 为 [{tokenInChainId,tokenOutChainId,tokenInAddress,tokenOutAddress,amount,type:\"exactIn\"}]，值均为字符串，原生币映射到 WCFX。路由只提供候选，核对 Factory.getPool、slot0 和 Quoter.quoteExactInput(path,amount)。path 为 0x 加每段地址 20 字节、费率 3 字节、下一地址 20 字节。quoteExactOutput 反向编码核验消耗。费率档 500、3000、10000。",
+    "history": "espace 的 eth_getTransactionReceipt、eth_getTransactionByHash、trace_transaction 都传 [交易哈希]。核对收据 status、交易与区块哈希。按发起人汇总有效执行的原生币收支，含退款，排除失败子树和重复计值。ERC-20 Transfer 日志 topic0 为 0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef，topics[1:3] 是转出和转入地址，data 是最小单位数量。实际网络费单独取收据 gasFee。"
+  },
+  "networks": {
+    "71": {
+      "tokens": [
+        {"symbol": "WCFX", "name": "Wrapped CFX", "decimals": 18, "address": "0x2ed3dddae5b2f321af0806181fbfa6d049be47d8"},
+        {"symbol": "USDT0", "name": "USDT0", "decimals": 6, "address": "0x05d714465e24b7639a31eeb57d37396f889df725"},
+        {"symbol": "USDT", "name": "Faucet USDT", "decimals": 18, "address": "0x7d682e65efc5c13bf4e394b8f376c48e6bae0355"},
+        {"symbol": "USDC", "name": "USDC", "decimals": 18, "address": "0x349298b0e20df67defd6efb8f3170cf4a32722ef"},
+        {"symbol": "USDC", "name": "USDC", "decimals": 18, "address": "0xfbef97434ffd0587e5a1c88efd5f7bdc405ba6fa"},
+        {"symbol": "AxCNH0", "name": "AxCNH0", "decimals": 18, "address": "0xcc980c6f5010bca11fa1e3ec9ade8ce07ec13a00"},
+        {"symbol": "ETH", "name": "Faucet ETH", "decimals": 18, "address": "0xcd71270f82f319e0498ff98af8269c3f0d547c65"},
+        {"symbol": "BTC", "name": "Faucet BTC", "decimals": 18, "address": "0x54593e02c39aeff52b166bd036797d2b1478de8d"},
+        {"symbol": "CFT", "name": "Conflux Faucet Token", "decimals": 18, "address": "0xc229b45761c0f960a8d6cd4f770e7065528d150a"},
+        {"symbol": "EFT", "name": "Evm Faucet Token", "decimals": 18, "address": "0xda49fdf62164fc7a4e3ce786c984bf76cb4f4498"},
+        {"symbol": "cUSDT", "name": "conflux USDT", "decimals": 18, "address": "0x2eeb7e2b0248ac9b3bff5f3a1aa3ad06ef7e675d"},
+        {"symbol": "cETH", "name": "conflux ETH", "decimals": 18, "address": "0x26aee1dee904c9d20bf6828950633174223d5216"}
+      ],
+      "bridges": [
+        {"name": "e-test5", "bridge": "0x8f3e66b315ab19bec217fb94e0c578eddf0abf0a", "upstream": "0x8979d09b0bf7c1e9cb291d496110619ff893240c"},
+        {"name": "e-test6", "bridge": "0x8424c5736f99dcfe7deb1aa250b232eccf59610f", "upstream": "0x8a2321ac3e04a707e7f87e820c2bca6a0ff76435"}
+      ]
+    },
+    "1030": {
+      "tokens": [
+        {"symbol": "WCFX", "name": "Wrapped Conflux", "decimals": 18, "address": "0x14b2d3bc65e74dae1030eafd8ac30c533c976a9b"},
+        {"symbol": "USDT0", "name": "USDT0", "decimals": 6, "address": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff"},
+        {"symbol": "AxCNH", "name": "AxCNH", "decimals": 6, "address": "0x70bfd7f7eadf9b9827541272589a6b2bb760ae2e"},
+        {"symbol": "USDT", "name": "Tether USD", "decimals": 18, "address": "0xfe97e85d13abd9c1c33384e796f10b73905637ce"},
+        {"symbol": "USDC", "name": "USD Coin", "decimals": 18, "address": "0x6963efed0ab40f6c3d7bda44a05dcf1437c44372"},
+        {"symbol": "DAI", "name": "Dai Stablecoin", "decimals": 18, "address": "0x74eae367d018a5f29be559752e4b67d01cc6b151"},
+        {"symbol": "ETH", "name": "Ethereum Token", "decimals": 18, "address": "0xa47f43de2f9623acb395ca4905746496d2014d57"},
+        {"symbol": "WBTC", "name": "Wrapped BTC", "decimals": 18, "address": "0x1f545487c62e5acfea45dcadd9c627361d1616d8"},
+        {"symbol": "BNB", "name": "BNB", "decimals": 18, "address": "0x94bd7a37d2ce24cc597e158facaa8d601083ffec"},
+        {"symbol": "DF", "name": "dForce", "decimals": 18, "address": "0x53aa2b7bead41614577ba5b636c482790c5f54c5"},
+        {"symbol": "PPI", "name": "Swappi Token", "decimals": 18, "address": "0x22f41abf77905f50df398f21213290597e7414dd"},
+        {"symbol": "cCFX", "name": "PoS Compound CFX", "decimals": 18, "address": "0xa11ad495c3bf53c19368313a894ba49bc26e7f92"},
+        {"symbol": "XAUt0", "name": "XAUt0", "decimals": 6, "address": "0xacc6efbe554397b741baadecf0120780b858f5f4"},
+        {"symbol": "xCFX", "name": "X nucleon CFX", "decimals": 18, "address": "0x889138644274a7dc602f25a7e7d53ff40e6d0091"},
+        {"symbol": "sCFX", "name": "Shui CFX", "decimals": 18, "address": "0x1858a8d367e69cd9e23d0da4169885a47f05f1be"},
+        {"symbol": "NUT", "name": "Nucleon Governance Token", "decimals": 18, "address": "0xfe197e7968807b311d476915db585831b43a7e3b"},
+        {"symbol": "ABC", "name": "ABC PoS Pool", "decimals": 18, "address": "0x905f2202003453006eaf975699545f2e909079b8"}
+      ],
+      "bridges": [
+        {"name": "ABC", "bridge": "0x8dc66bb7363c4cbda31d82e5c9a8e92970933c26", "upstream": "0x84c9fe134d33f61ae7a823ddf623223fb95d2113"}
+      ]
+    }
+  },
+  "abi": [
+    {"name": "symbol", "inputs": [], "outputs": ["string"]},
+    {"name": "decimals", "inputs": [], "outputs": ["uint8"]},
+    {"name": "balanceOf", "inputs": ["address"], "outputs": ["uint256"]},
+    {"name": "allowance", "inputs": ["address", "address"], "outputs": ["uint256"]},
+    {"name": "approve", "inputs": ["address", "uint256"], "outputs": ["bool"]},
+    {"name": "transfer", "inputs": ["address", "uint256"], "outputs": ["bool"]},
+    {"name": "getEthBalance", "inputs": ["address"], "outputs": ["uint256"]},
+    {"name": "factory", "inputs": [], "outputs": ["address"]},
+    {"name": "WETH", "inputs": [], "outputs": ["address"]},
+    {"name": "WETH9", "inputs": [], "outputs": ["address"]},
+    {"name": "getPair", "inputs": ["address", "address"], "outputs": ["address"]},
+    {"name": "getReserves", "inputs": [], "outputs": ["uint112", "uint112", "uint32"]},
+    {"name": "getAmountsOut", "inputs": ["uint256", "address[]"], "outputs": ["uint256[]"]},
+    {"name": "getPool", "inputs": ["address", "address", "uint24"], "outputs": ["address"]},
+    {"name": "slot0", "inputs": [], "outputs": ["uint160", "int24", "uint16", "uint16", "uint16", "uint8", "bool"]},
+    {"name": "quoteExactInput", "inputs": ["bytes", "uint256"], "outputs": ["uint256"]},
+    {"name": "quoteExactOutput", "inputs": ["bytes", "uint256"], "outputs": ["uint256"]},
+    {"name": "userSummary", "inputs": ["address"], "outputs": ["uint256", "uint256", "uint256", "uint256", "uint256", "uint256"]},
+    {"name": "userInterest", "inputs": ["address"], "outputs": ["uint256"]},
+    {"name": "userLockInfo", "inputs": ["address"], "outputs": ["uint256", "uint256"]},
+    {"name": "withdrawableCfx", "inputs": [], "outputs": ["uint256"]},
+    {"name": "increaseStake", "inputs": ["uint64"], "outputs": []},
+    {"name": "poolAPY", "inputs": [], "outputs": ["uint256"]},
+    {"name": "userShareRatio", "inputs": [], "outputs": ["uint256"]},
+    {"name": "eSpacePoolAddress", "inputs": [], "outputs": ["address"]},
+    {"name": "poolAddress", "inputs": [], "outputs": ["address"]},
+    {"name": "_userShareRatio", "inputs": ["address"], "outputs": ["uint256"]}
+  ]
+}

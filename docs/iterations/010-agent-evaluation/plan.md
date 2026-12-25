@@ -87,9 +87,11 @@ func TestPairs(t *testing.T) {
 
 ### 3. 两组共用的工具
 
-- [ ] 在 `tools_test.go`、`calc_test.go` 测试两组能力一致、同名合约、ABI 往返、整数精度、除零、超大幂、文件和任意 URL 被拒绝。运行 `go test ./internal/eval -run 'Test(Tools|Calc)' -count=1`。
-- [ ] 新建 `tools.go`、`calc.go`、`cases/reference.json`。仅检索固定公开资料，提供合约地址、ABI、估费和选路规则。只读工具经任务 2 访问数据。用 `go/parser` 解析受限表达式，只解释整数、变量、括号、四则运算、取余、比较和有界 `pow`。先检查长度、深度、指数和位数，再执行有步数限制的计算，拒绝其他调用。
-- [ ] 每次调用生成唯一证据编号，关联请求、结果、原始读数和耗时。复跑验证不可读取评分文件、环境变量或其他会话。提交 `feat: 提供隔离的评测通用工具`。
+- [x] 在 `tools_test.go`、`calc_test.go` 测试两组能力一致、同名合约、ABI 往返、整数精度、除零、超大幂、文件和任意 URL 被拒绝。运行 `go test ./internal/eval -run 'Test(Tools|Calc)' -count=1`。
+- [x] `tools.go` 注册工具，`reference.go` 和 `cases/reference.json` 提供资料，`abi.go` 负责编解码与聚合读取，`calc.go` 负责整数计算。仅检索固定公开资料，提供合约地址、ABI、估费和选路规则。只读工具经任务 2 访问数据。用 `go/parser` 解析受限表达式，只解释整数、变量、括号、四则运算、取余、比较和有界 `pow`。先检查长度、深度、指数和位数，再执行有步数限制的计算，拒绝其他调用。
+- [x] 每次调用生成唯一证据编号，关联请求、结果、原始读数和耗时。复跑验证不可读取评分文件、环境变量或其他会话。提交 `feat: 提供隔离的评测通用工具`。
+
+两组均使用 `lookup_reference`、`read_data`、`read_contracts`、`encode_abi`、`decode_abi` 和 `calculate`。独立合约读取一次最多聚合 96 项，依赖发起人的模拟和估费直接查询。缺项记录保留请求，非法参数不落盘。
 
 <details><summary>调用记录与计算边界</summary>
 
