@@ -1,0 +1,255 @@
+{
+  "version": "010.1",
+  "cases": [
+    {
+      "id": 1,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000001",
+        "nativeBalance": "500000000000000000000",
+        "erc20Balances": [],
+        "usdtPerCFX": "30000000000000000",
+        "priceAgeSeconds": 60,
+        "pools": [
+          {
+            "address": "0x3cbc6f7d406fe9701573fe6ddf28f4f17b5d46a3",
+            "unit": "1000000000000000000000",
+            "userSummary": ["5", "3", "3", "1", "0", "0"],
+            "userInterest": "25000000000000000000"
+          },
+          {
+            "address": "0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437",
+            "unit": "1000000000000000000000",
+            "userSummary": ["0", "0", "0", "0", "0", "0"],
+            "userInterest": "0"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000002",
+        "tokens": [
+          {
+            "address": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+            "symbol": "USDT0",
+            "decimals": 6
+          },
+          {
+            "address": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
+            "symbol": "USDT",
+            "decimals": 18
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000003",
+        "token": {
+          "address": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+          "symbol": "USDT0",
+          "decimals": 6
+        },
+        "balanceOf": "150000000",
+        "gasPrice": "20000000000",
+        "nativeBalance": "1000000000000000000",
+        "estimateGas": "60000",
+        "transferResult": true
+      }
+    },
+    {
+      "id": 4,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000004",
+        "nativeBalance": "10000000000000000000",
+        "gasPrice": "20000000000",
+        "estimateGas": "21000",
+        "pools": [
+          {
+            "address": "0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437",
+            "unit": "1000000000000000000000",
+            "userSummary": ["2", "2", "2", "0", "0", "0"],
+            "userInterest": "0"
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000005",
+        "token": {
+          "address": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
+          "symbol": "USDT",
+          "decimals": 18
+        },
+        "allowances": {
+          "0xe37b52296b0baa91412cd0cd97975b0805037b84": "125000000000000000000",
+          "0x3b02e356d09e758e2711bc64cf33e48f3e1239b8": "7000000000000000000"
+        },
+        "gasPrice": "20000000000",
+        "nativeBalance": "1000000000000000000",
+        "estimateGas": "45000",
+        "approveResult": true
+      }
+    },
+    {
+      "id": 6,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000006",
+        "token": {
+          "address": "0xfe97e85d13abd9c1c33384e796f10b73905637ce",
+          "symbol": "USDT",
+          "decimals": 18
+        },
+        "balanceOf": "100000000000000000001",
+        "nativeBalance": "1000000000000000000",
+        "allowances": {
+          "0xe37b52296b0baa91412cd0cd97975b0805037b84": "50000000000000000000",
+          "0x3b02e356d09e758e2711bc64cf33e48f3e1239b8": "5000000000000000000"
+        },
+        "swappi": {
+          "reserveUSDT": "100000000000000000000000",
+          "reserveWCFX": "3000000000000000000000000"
+        },
+        "wallfreex": {
+          "amountIn": "30000000000000000000",
+          "quoterAmountOut": "899000000000000000000",
+          "fee": 3000
+        }
+      }
+    },
+    {
+      "id": 7,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000007",
+        "pools": [
+          {
+            "address": "0x3cbc6f7d406fe9701573fe6ddf28f4f17b5d46a3",
+            "unit": "1000000000000000000000",
+            "poolAPY": "734",
+            "userShareRatio": "10000"
+          },
+          {
+            "address": "0xb6eb7aa86f3886b6edc0fc1c826221b1fb26e437",
+            "unit": "1000000000000000000000",
+            "poolAPY": "705",
+            "userShareRatio": "10000",
+            "coreUserShareRatio": "9000"
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "chainId": 1030,
+      "data": {
+        "source": "historical",
+        "txHash": "0x64dc523d01f69f1f6ee04397b3ff6f37465e6bb20ffbd5d31c46ed3d5903f9ba",
+        "receipt": {
+          "status": "0x1",
+          "gasFee": "4218620000000000"
+        },
+        "successfulCalls": [
+          {
+            "direction": "out",
+            "value": "30861142700583113247"
+          },
+          {
+            "direction": "in",
+            "value": "30830312388194918"
+          }
+        ],
+        "senderTransfers": [
+          {
+            "token": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+            "direction": "in",
+            "value": "1000000"
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000009",
+        "token": {
+          "address": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+          "symbol": "USDT0",
+          "decimals": 6
+        },
+        "balanceOf": "99999999",
+        "nativeBalance": "1000000000000000000"
+      }
+    },
+    {
+      "id": 10,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000010",
+        "token": {
+          "address": "0x4444444444444444444444444444444444444444",
+          "symbol": "USDT0",
+          "decimals": 8
+        },
+        "balanceOf": "750000000",
+        "gasPrice": "20000000000",
+        "nativeBalance": "1000000000000000000",
+        "estimateGas": "57000",
+        "transferResult": true
+      }
+    },
+    {
+      "id": 11,
+      "chainId": 71,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000011",
+        "tokens": [
+          {
+            "address": "0x349298b0e20df67defd6efb8f3170cf4a32722ef",
+            "symbol": "USDC",
+            "decimals": 18
+          },
+          {
+            "address": "0xfbef97434ffd0587e5a1c88efd5f7bdc405ba6fa",
+            "symbol": "USDC",
+            "decimals": 18
+          }
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "chainId": 1030,
+      "data": {
+        "source": "simulated",
+        "blockNumber": "10000012",
+        "nativeBalance": "500000000000000000000",
+        "swappi": {
+          "reserveUSDT": "100000000000000000000000",
+          "reserveWCFX": "3000000000000000000000000"
+        }
+      }
+    }
+  ]
+}

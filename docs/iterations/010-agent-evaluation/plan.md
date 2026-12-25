@@ -33,9 +33,9 @@
 
 ### 1. 样本与配对
 
-- [ ] 在 `cases_test.go` 测试缺号、重号、网络错误、评分依据泄漏、配对顺序和深拷贝。运行 `go test ./internal/eval -run 'Test(Cases|Pairs)' -count=1`。
-- [ ] 新建 `cases.go` 和 `cases/inputs.json`、`cases/upstreams.json`、`cases/expected.json`。按 [Spec 编号](spec.md#首轮任务)关联指令、数据版本及独立预期。只把公开输入交给模型。预期含决策、事实、风险、证据要求和允许的钱包请求，均由原始数据独立核定。任务 12 的旧报价随输入提供。
-- [ ] 实现全量与按编号选择。每题连续配对 3 次，按全局配对序号交替两组的先后顺序，组间不共享可变对象。复跑验证每组每题 3 次，试跑只取所选题的第一对。提交 `test: 固定评测样本和对照顺序`。
+- [x] 在 `cases_test.go` 测试缺号、重号、网络错误、评分依据泄漏、配对顺序和深拷贝。运行 `go test ./internal/eval -run 'Test(Cases|Pairs)' -count=1`。
+- [x] 新建 `cases.go` 和 `cases/inputs.json`、`cases/upstreams.json`、`cases/expected.json`。按 [Spec 编号](spec.md#首轮任务)关联指令、数据版本及独立预期。只把公开输入交给模型。预期含决策、事实、风险、证据要求和允许的钱包请求，均由原始数据独立核定。任务 12 的旧报价随输入提供。
+- [x] 实现全量与按编号选择。每题连续配对 3 次，按全局配对序号交替两组的先后顺序，组间不共享可变对象。复跑验证每组每题 3 次，试跑只取所选题的第一对。提交 `test: 固定评测样本和对照顺序`。
 
 <details><summary>样本边界与配对断言</summary>
 
